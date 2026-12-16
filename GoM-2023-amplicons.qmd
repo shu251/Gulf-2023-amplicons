@@ -420,12 +420,19 @@ metadata_allsamples <- master_metadata %>%
          NH4 = `NH...µmol.L.`,
          DIC = `Calculated..DIC..Apollo.`, pH = `Apollo.pH`,
          TA = `TA_Final`) %>%
+  # Flask S106 (S8_N1) added manually - TA entered in mol/kg to match TA_Final.
+  mutate(across(c(DIC, pH, TA), as.character),
+         DIC = if_else(Station == 8 & as.integer(Niskin) == 1, "2199.959", DIC),
+         pH  = if_else(Station == 8 & as.integer(Niskin) == 1, "7.6924", pH),
+         TA  = if_else(Station == 8 & as.integer(Niskin) == 1, "0.002360093", TA)) %>%
   left_join(cellcounts %>% select(Station, Niskin, Prok_count = `prok.count`)) %>%
   # separate_longer_delim(c(NO3, PO4, SIL, NO2, NH4), delim = " / ") %>%
   pivot_longer(cols = c(Temperature, Salinity, Oxygen_CTD, NO3, PO4, SIL, NO2, NH4, Prok_count, DIC, TA, pH), names_to = "ENV_VARIABLE", values_to = "VALUE", values_drop_na = TRUE, values_transform = as.numeric) %>%
   group_by(Station, Niskin, Depth, Latitude, Longitude, Pressure, Date, Time_UTC, ENV_VARIABLE) %>%
-    summarise(value = mean(VALUE)) %>% 
-  ungroup() %>% 
+    summarise(value = mean(VALUE)) %>%
+  ungroup() %>%
+  # TA_Final is reported in mol/kg; convert to µmol/kg to match DIC
+  mutate(value = if_else(ENV_VARIABLE == "TA", value * 1e6, value)) %>%
   mutate(DATE_GMT = mdy(Date),
          TIME_GMT = format(strptime(Time_UTC, "%H:%M:%S"), "%H:%M:%S")) %>%
   # Use glue to combine
@@ -501,7 +508,7 @@ load(file = "input-data/asv_wtax_qc_GoM23_102025.RData", verbose = TRUE)
 ```{r}
 # head(asv_long_cleaned)
 asv_long_cleaned_mod <- asv_long_cleaned %>%
-  separate(SAMPLES, into = c("gom", "STATION", "NISKIN", "extra"), sep = "_") %>%
+  separate(SAMPLES, into = c("gom", "STATION", "NISKIN", "extra"), sep = "_", remove = FALSE) %>%
   mutate(Station = as.integer(str_remove(STATION, "S")),
          Niskin = as.integer(str_remove(NISKIN, "N"))) %>%
   unite(STN_NISKIN, STATION, NISKIN, sep = "_") %>%
@@ -613,16 +620,22 @@ length(unique(asv_long_wtax$FeatureID))
 ```{r}
 head(asv_long_wtax)
 ```
+Number of PCR replicate files per sample (most have 2; some have 1 or 4). Below, sums across replicates, then divide by the replicates the sample actually has, so an ASV missing from one replicate counts as 0 there (not ignored). 
 
 ```{r}
+n_reps <- asv_long_cleaned_mod %>%
+  distinct(STN_NISKIN, SAMPLES) %>%
+  count(STN_NISKIN, name = "N_REPS")
+
 asv_long_avg_wtax <- asv_long_wtax %>%
-#   # First average ASV sequence count across replicates
-  group_by(FeatureID, Taxon, 
-           DIVISION, SUPERGROUP_CLASS, Supergroup_simplified, 
+  group_by(FeatureID, Taxon,
+           DIVISION, SUPERGROUP_CLASS, Supergroup_simplified,
            Supergroup, Division, Subdivision, Class, Order, Family, Genus, Species,
            STN_NISKIN) %>%
-  summarise(MEAN_REPS_seq = mean(SEQUENCE_COUNT)) %>%
-  ungroup()
+  summarise(SUM_REPS_seq = sum(SEQUENCE_COUNT), .groups = "drop") %>%
+  left_join(n_reps, by = "STN_NISKIN") %>%
+  mutate(MEAN_REPS_seq = SUM_REPS_seq / N_REPS) %>%
+  select(-SUM_REPS_seq, -N_REPS)
 length(unique(asv_long_avg_wtax$FeatureID))
 # sum(asv_long_avg_wtax$MEAN_REPS_seq)
 # unique(asv_long_avg_wtax$STN_NISKIN)
@@ -637,7 +650,9 @@ length(unique(asv_long_avg_wtax$FeatureID))
 asvs_total_seq <- asv_long_avg_wtax %>% 
   group_by(FeatureID) %>% 
   summarise(SEQ_SUM = sum(MEAN_REPS_seq)) %>% 
-  filter(SEQ_SUM >= 100)
+  filter(SEQ_SUM >= 50) # Updated Dec 16
+  # filter(SEQ_SUM >= 100)
+
 glimpse(asvs_total_seq)
 length(unique(asvs_total_seq$FeatureID))
 sum(asvs_total_seq$SEQ_SUM)
@@ -676,10 +691,10 @@ Core data frames to take to additional code.
 
 ```{r}
 # | eval: false
-# save(asv_long_avg_wtax_clean,
-#      asv_long_wtax_clean, tax_key,
-#      metadata_allsamples, metadata_seqsamples, metadata_stn_info,
-#      file = "input-data/gulf-2023-sequence-analysis_02062026.RData")
+save(asv_long_avg_wtax_clean,
+     asv_long_wtax_clean, tax_key,
+     metadata_allsamples, metadata_seqsamples, metadata_stn_info,
+     file = "input-data/gulf-2023-sequence-analysis_12152026.RData")
 ```
 
 
