@@ -63,6 +63,9 @@ library(cluster)
 library(factoextra)
 library(phyloseq)
 library(indicspecies)
+library(rstatix)     # Kruskal-Wallis and Dunn tests
+library(lme4)        # mixed models
+library(car)         # Anova() for mixed models
 ```
 
 ## Import required data
@@ -70,7 +73,7 @@ library(indicspecies)
 Below is direct from `GoM-2023-amplicons.qmd`
 
 ```{r}
-load("input-data/gulf-2023-sequence-analysis_02062026.RData", verbose = TRUE)
+load("input-data/gulf-2023-sequence-analysis_12152026.RData", verbose = TRUE)
 ```
 
 ## Set ordering & factoring
@@ -109,6 +112,53 @@ water_mass_color <- c("darkblue", "orange", "forestgreen", "lightgreen", "lightb
 names(water_mass_color) <- water_mass_order
 ```
 
+### Shared color palettes
+
+Each palette is defined once here (depth bins `blues` and `water_mass_color` are in the chunk above) and used by every figure below. `gulf-map-physical_2023.qmd` uses the same transect and water mass colors.
+
+```{r}
+# Transects (same values as the station map in gulf-map-physical_2023.qmd)
+transect_color <- c("transect1" = "#c0392b", "transect2" = "#e1a730", "transect3" = "#EB6CFF")
+
+# k = 3 community types: 1 = surface, 2 = DCM / upper thermocline, 3 = subsurface / deep
+CLUSTER_COLOR <- c("#e3b448", "#3a9e8f", "#1d3557")
+CLUSTER_NUM <- c(1, 2, 3)
+names(CLUSTER_NUM) <- CLUSTER_COLOR
+
+# Major protist groups
+major_group_color <- c("Dinoflagellates (no Syndiniales)" = "#e7298a",
+                       "Syndiniales" = "#f4a6c8",
+                       "Radiolaria" = "#1b5e20",
+                       "Ciliates" = "#1abc9c",
+                       "Diatoms" = "#d35400",
+                       "Other Gyrista" = "#f0b27a",
+                       "Bigyra" = "#f39c12",
+                       "Haptista" = "#8e2c3a",
+                       "Other protists" = "grey70")
+
+# All 21 taxonomic groups (Supergroup_simplified)
+tax_color  <- c("#607080","#2f97f7","#2c5c1d","#6da65b", "grey20",
+"#de6600", #Gyrista
+"#ee429b", #dinos
+"#1abc9c", # ciliates
+"#23b521","#f5bfb0","#fea02f", "#f7d472",
+"#d7b6d7","#460e57", 
+"#b09b10", # Obazoa-Apusomonada (five Opisthokonta colors removed Dec 22)
+"#ad3d46", #Haptista
+"#5e0810", "grey30", "#db9399","#93c47d","#ca7ade")
+
+tax_simplified_list <- as.character(rev(sort(unique(asv_long_avg_wtax_clean$Supergroup_simplified))))
+tax_simplified_list
+names(tax_color) <- tax_simplified_list
+# Groups that are also in major_group_color use the same colors. Here dinoflagellates include
+# Syndiniales, and Gyrista include diatoms.
+tax_color[c("TSAR-Dinoflagellata", "TSAR-Radiolaria", "TSAR-Ciliophora",
+            "TSAR-Gyrista", "TSAR-Bigyra", "Haptista")] <-
+  major_group_color[c("Dinoflagellates (no Syndiniales)", "Radiolaria", "Ciliates",
+                      "Diatoms", "Bigyra", "Haptista")]
+names(tax_simplified_list) <- tax_color
+```
+
 ### Study stats
 
 ```{r}
@@ -117,101 +167,45 @@ length(unique(asv_long_wtax_clean$Station)) # 12 stations
 length(unique(asv_long_wtax_clean$STN_NISKIN)) # 90 unique samples
 ```
 
-# K-means clustering by sequence data
+# K-means community types (k = 3) and water masses
 
-Normalize raw sequence data around samples. The goal is to compare this to water masses and group sample types.
+**Revised Dec 2026.** `CLUSTER` is the k = 3 community type (previously k = 9). The k-means analysis, including how k = 3 was chosen, is in its own script, `kmeans-community-types.qmd`; render it before this one. What each cluster contains is shown further down in "Community types (k-means): what the clusters contain".
+
+* **1 = Surface:** mostly < 25 m, above the DCM, "Uncharacterized Upper" water
+* **2 = DCM / upper thermocline:** mostly CSWr and GCW (Loop Current–influenced water)
+* **3 = Subsurface / deep:** below the DCM (TACW and deep water)
 
 ```{r}
-# install.packages("anomalize")
-# install.packages("cluster")
-# install.packages("factoextra")
-# library(anomalize)
-# library(cluster)
-# library(factoextra)
-set.seed(3500)
+# from: kmeans-community-types.qmd
+load("input-data/kmeans-membership-seqs-k3.RData", verbose = TRUE)   # kmeans_membership_k3, kmeans_membership, CLUSTER_LABELS
+kmeans_membership <- kmeans_membership %>% select(STN_NISKIN, CLUSTER)   # CLUSTER is already renumbered 1-3, surface to deep
+count(kmeans_membership, CLUSTER)
 ```
 
-Normalize across variables. Will not include categorical values. We are grouping STN_NISKIN.
+## Settings and input matrix
 
 ```{r}
-head(asv_long_avg_wtax_clean)
-# unique(asv_long_avg_wtax_clean$Supergroup_simplified)
-```
 
-```{r}
-seq_only_mat <- asv_long_avg_wtax_clean %>% 
-  select(STN_NISKIN, FeatureID, MEAN_REPS_seq) %>% distinct() %>%
-  pivot_wider(names_from = FeatureID, values_from = MEAN_REPS_seq, values_fill = 0) %>% distinct() %>% 
-  drop_na() %>%
-  column_to_rownames(var = "STN_NISKIN") %>% 
-  as.matrix
-```
+theme_gom <- theme_classic() +
+  theme(axis.text = element_text(color = "black", size = 10),
+        panel.border = element_rect(fill = NA, color = "black"),
+        panel.grid.major = element_line(color = "grey90", linetype = "dotdash"),
+        strip.background = element_blank(),
+        legend.title = element_blank())
 
-Normalize matrix of numeric metadata.
-
-```{r}
-# Using clr approach, margin is set to 2 to perform this across each ASV ID, so the relationships between samples can be determined. 
-standarize_seq <- decostand(seq_only_mat, MARGIN = 2, method = "rclr")
-# standarize_seq <- decostand(seq_only_mat, MARGIN = 2, method = "range")
-# ?decostand
-# Output from here should be stn_niskin
-rownames(standarize_seq) <- rownames(seq_only_mat)
-colnames(standarize_seq) <- colnames(seq_only_mat)
-```
-
-First group to see how many clusters we need.
-
-```{r}
-kclusts <-
-  tibble(k = 2:16) %>%
-  mutate(
-    kclust = map(k, ~ kmeans(standarize_seq, .x)),
-    glanced = map(kclust, broom::glance))
-
-# Unnest
-output_kclusts <- kclusts %>%
-  unnest(cols = c(glanced))
-# ?kmeans
-# plot
-output_kclusts %>%
-  ggplot(aes(x = k, y = tot.withinss)) +
-    geom_line(alpha = 0.5, linewidth = 1.2, color = "darkgreen") +
-    geom_point(size = 2, color = "darkgreen") +
-  theme_linedraw()
-```
-
-> Above plot shows hypothetical numbers of k clusters (x-axis) with the variance within the cluster (y-axis). We want to isolate the number of clusters where we cover as much variance as possible - BUT if we add more clusters, not much will be helpful. This means "the bend" here. In this case, We are going to go with 9 clusters.
-
-Use chosen number of clusters (n=9) to compute kmeans.
-
-```{r}
-kmeans_seq_5 <- kmeans(standarize_seq, centers = 9)
-summary(kmeans_seq_5)
-
-# Report some findings using "broom"
-broom::tidy(kmeans_seq_5)
-broom::glance(kmeans_seq_5)
-```
-
-Combine kmeans clustering with original data.
-
-```{r}
-# Combine with data
-output_kmeans_seq5 <- broom::augment(kmeans_seq_5, standarize_seq)
-head(data.frame(output_kmeans_seq5)) # Prints cluster membership at end of this dataframe.
-
-kmeans_membership_5 <- data.frame(output_kmeans_seq5) %>% 
-  select(STN_NISKIN = `.rownames`, CLUSTER = `.cluster`) %>% distinct()
-
-# Samples in each cluster
-summary(kmeans_membership_5$CLUSTER)
-# save(kmeans_membership_5, file = "input-data/kmeans-membership-seqs-9.RData")
+# Sample x ASV matrix of replicate-averaged counts (>= 50 sequences per ASV)
+asv_matrix <- asv_long_avg_wtax_clean %>%
+  ungroup() %>%
+  select(STN_NISKIN, FeatureID, MEAN_REPS_seq) %>%
+  pivot_wider(names_from = FeatureID, values_from = MEAN_REPS_seq, values_fill = 0) %>%
+  arrange(STN_NISKIN) %>%
+  column_to_rownames("STN_NISKIN") %>%
+  as.matrix()
 ```
 
 #### Table with features
 
 ```{r}
-load("input-data/kmeans-membership-seqs-9.RData", verbose = TRUE)
 # Import table from Portela et al.
 water_mass <- read.csv("input-data/water-mass-data.csv")
 ```
@@ -251,7 +245,7 @@ ts_mass <- ts_only %>%
 table_wfeature <- metadata_seqsamples %>% 
   left_join(metadata_stn_info %>% 
   select(Station, OilRig_Count, MLD, SAL_MAX, O2_MIN, DCM, STN_CATEGORY_3, STN_CATEGORY_4)) %>% 
-  left_join(kmeans_membership_5, by = join_by(STN_NISKIN)) %>% 
+  left_join(kmeans_membership, by = join_by(STN_NISKIN)) %>% 
   # Water mass
   left_join((ts_mass %>% select(STN_NISKIN, Watermass)), by = join_by(STN_NISKIN)) %>% 
   # Refine water mass
@@ -298,6 +292,84 @@ tmp_seq_stats <- read.csv(file = "output-tables/seq-asv-stats.csv") %>%
 # head(tmp_seq_stats)
 ```
 
+ASVs and sequences per sample at three processing steps (added to Table S1). All three use the replicate files that passed the 40,000-read cutoff.
+
+1. **Before taxonomic filtering:** `seq-asv-stats.csv`, made in `GoM-2023-amplicons.qmd` after decontam and the per-file read cutoff. Includes all taxa (Opisthokonta, Bacteria, unassigned).
+2. **After taxonomic filtering:** Eukaryota only, without `:nucl` and Opisthokonta.
+3. **After averaging replicates and the >= 50-sequence ASV filter:** the final data set used in all analyses.
+
+In steps 1 and 2 the values are **summed over the replicate files** of a sample, so an ASV found in two files counts twice. In step 3 each ASV counts once.
+
+```{r}
+# Load into a separate environment so nothing in this document is overwritten
+qc_objects <- new.env()
+load("input-data/asv_wtax_qc_GoM23_102025.RData", envir = qc_objects)   # asv_long_cleaned: one row per ASV x replicate file
+
+seq_stats_files <- qc_objects$asv_long_cleaned %>%
+  separate(SAMPLES, into = c("gom", "STATION", "NISKIN"), sep = "_", remove = FALSE, extra = "drop") %>%
+  unite(STN_NISKIN, STATION, NISKIN, sep = "_") %>%
+  filter(!STN_NISKIN %in% c("S12_N10", "S0_N0"))
+
+# Number of replicate files per sample
+#   Biological replicates: REP1 vs. REP2 in the file name (names without REP have one)
+#   Technical replicates:  the same biological replicate with and without "_orig"
+seq_stats_nfiles <- seq_stats_files %>%
+  distinct(STN_NISKIN, SAMPLES) %>%
+  mutate(BIO_REP = replace_na(str_extract(SAMPLES, "REP[0-9]+"), "single")) %>%
+  group_by(STN_NISKIN) %>%
+  summarise(N_replicate_files = n(),
+            N_biological_replicates = n_distinct(BIO_REP),
+            N_technical_per_biological = N_replicate_files / N_biological_replicates)
+# Every biological replicate of a sample must have the same number of technical files
+stopifnot(all(seq_stats_nfiles$N_technical_per_biological %in% c(1, 2)))
+
+# Step 2: same taxonomic filters as GoM-2023-amplicons.qmd
+seq_stats_taxfilter <- seq_stats_files %>%
+  filter(Domain == "Eukaryota", Supergroup != "nucl") %>%
+  filter(is.na(Division) | Division != "Opisthokonta") %>%
+  group_by(STN_NISKIN) %>%
+  summarise(ASVs_after_taxonomic_filter = n(),
+            Sequences_after_taxonomic_filter = sum(SEQUENCE_COUNT))
+
+# Step 3: final data set
+seq_stats_final <- asv_long_avg_wtax_clean %>%
+  ungroup() %>%
+  group_by(STN_NISKIN) %>%
+  summarise(ASVs_after_averaging = n_distinct(FeatureID),
+            Sequences_after_averaging = sum(MEAN_REPS_seq))
+
+# "*"  = technical replicate files were averaged into one sample
+# "**" = technical and biological replicates were averaged into one sample
+seq_stats_steps <- seq_stats_nfiles %>%
+  left_join(seq_stats_taxfilter, by = "STN_NISKIN") %>%
+  left_join(seq_stats_final, by = "STN_NISKIN") %>%
+  mutate(Replicates_averaged = case_when(
+    N_biological_replicates > 1 ~ "**",
+    N_replicate_files > 1 ~ "*",
+    TRUE ~ ""))
+```
+
+Raw fastq file names for each sample (added to Table S1), read from `manifest-gom-2023`. All raw files are listed, including the ones removed by the 40,000-read cutoff, which are also named in `Fastq_excluded_by_read_cutoff`. The controls (S0_N0) and S12_N10 are in the manifest but not in the table.
+
+```{r}
+fastq_manifest <- read_tsv("manifest-gom-2023", show_col_types = FALSE) %>%
+  rename(SAMPLES = `sample-id`, R1 = `forward-absolute-filepath`, R2 = `reverse-absolute-filepath`) %>%
+  mutate(across(c(R1, R2), basename),
+         # sample names start with GOM23_ or GOM_, so take the S#_N# part
+         STN_NISKIN = str_extract(SAMPLES, "S[0-9]+_N[0-9]+"),
+         # samples_too_low: files the pipeline removed with the read cutoff
+         EXCLUDED = SAMPLES %in% qc_objects$samples_too_low) %>%
+  filter(!STN_NISKIN %in% c("S0_N0", "S12_N10"))
+stopifnot(identical(fastq_manifest$R2, str_replace(fastq_manifest$R1, "_R1_001", "_R2_001")))
+
+# One row per sample; replicate files are in the same order in both columns
+fastq_files <- fastq_manifest %>%
+  group_by(STN_NISKIN) %>%
+  summarise(Fastq_R1 = str_c(R1, collapse = ", "),
+            Fastq_R2 = str_c(R2, collapse = ", "),
+            Fastq_excluded_by_read_cutoff = str_c(R1[EXCLUDED], collapse = ", "))
+```
+
 ```{r}
 table_supp <- table_wfeature %>%
   select(-Pressure, -datetime_cst, -starts_with("SUN"), -HR_OF_DAY, -stn) %>%
@@ -315,17 +387,95 @@ table_supp1 <- table_wfeature %>%
   select(-Pressure, -datetime_cst, -starts_with("SUN"), -HR_OF_DAY, -stn) %>%
   pivot_wider(names_from = ENV_VARIABLE, values_from = value) %>% 
   left_join(tmp_seq_stats) %>% 
+  left_join(seq_stats_steps, by = "STN_NISKIN") %>%
+  left_join(fastq_files, by = "STN_NISKIN") %>%
   select(Station, Niskin, STN_NISKIN, Depth, DEPTH_BIN, Latitude, Longitude, 
          Date, Time_UTC, DAY_NIGHT, TRANSECT, DIST_OUTFLOW, STN_CATEGORY_4, CLUSTER,
          OilRig_Count, MLD, SAL_MAX, O2_MIN, DCM, Temperature, Salinity, 
-         DIC, NH4, NO2, NO3, PO4, SIL, Oxygen_CTD, TA, pH, WATER_MASS, Prok_count, Total_ASVs, Total_sequences)
+         DIC, NH4, NO2, NO3, PO4, SIL, Oxygen_CTD, TA, pH, WATER_MASS, Prok_count,
+         N_replicate_files, N_biological_replicates, N_technical_per_biological,
+         ASVs_before_taxonomic_filter = Total_ASVs, Sequences_before_taxonomic_filter = Total_sequences,
+         ASVs_after_taxonomic_filter, Sequences_after_taxonomic_filter,
+         ASVs_after_averaging, Sequences_after_averaging, Replicates_averaged,
+         Fastq_R1, Fastq_R2, Fastq_excluded_by_read_cutoff)
+
+# Checks: 90 samples, no missing names, R1 and R2 paired, and raw files = files used + files excluded
+n_names <- function(x) if_else(x == "", 0L, str_count(x, ", ") + 1L)
+stopifnot(nrow(table_supp1) == 90,
+          !anyNA(select(ungroup(table_supp1), starts_with("Fastq_"))),
+          n_names(table_supp1$Fastq_R1) == n_names(table_supp1$Fastq_R2),
+          n_names(table_supp1$Fastq_R1) == table_supp1$N_replicate_files + n_names(table_supp1$Fastq_excluded_by_read_cutoff))
 
 write.csv(table_supp1, file = "output-tables/supp-table-allsampleinfo.csv")
 ```
 
 ```{r}
 head(table_supp1)
-unique(table_supp1$Sequence_files)
+```
+
+Sequence count columns of Table S1, formatted with the table note.
+
+```{r}
+table_s1_counts <- table_supp1 %>%
+  ungroup() %>%
+  arrange(Station, Depth) %>%
+  mutate(Station = as.character(Station), Depth = round(Depth, 1),
+         # asterisk is added to the text here; the CSV keeps it in its own column
+         Sequences_after_averaging = paste0(scales::comma(Sequences_after_averaging, accuracy = 1), Replicates_averaged)) %>%
+  select(Station, Depth, STN_NISKIN, N_replicate_files, N_biological_replicates, N_technical_per_biological,
+         starts_with("ASVs_"), starts_with("Sequences_"))
+
+# Totals: number of different ASVs in the whole data set, and summed sequences
+table_s1_total <- tibble(
+  Station = "Total", N_replicate_files = sum(seq_stats_steps$N_replicate_files),
+  ASVs_before_taxonomic_filter = n_distinct(seq_stats_files$FeatureID),
+  ASVs_after_taxonomic_filter = seq_stats_files %>%
+    filter(Domain == "Eukaryota", Supergroup != "nucl") %>%
+    filter(is.na(Division) | Division != "Opisthokonta") %>% pull(FeatureID) %>% n_distinct(),
+  ASVs_after_averaging = n_distinct(asv_long_avg_wtax_clean$FeatureID),
+  Sequences_before_taxonomic_filter = sum(table_supp1$Sequences_before_taxonomic_filter),
+  Sequences_after_taxonomic_filter = sum(table_supp1$Sequences_after_taxonomic_filter),
+  Sequences_after_averaging = scales::comma(sum(table_supp1$Sequences_after_averaging), accuracy = 1))
+
+table_s1_gt <- bind_rows(table_s1_counts, table_s1_total) %>%
+  gt() %>%
+  tab_spanner("Before taxonomic filtering", columns = ends_with("before_taxonomic_filter")) %>%
+  tab_spanner("After taxonomic filtering", columns = ends_with("after_taxonomic_filter")) %>%
+  tab_spanner("After averaging and ASV filter", columns = ends_with("after_averaging")) %>%
+  cols_label(Depth = "Depth (m)", STN_NISKIN = "Sample", N_replicate_files = "Replicate files",
+             N_biological_replicates = "Biological replicates",
+             N_technical_per_biological = "Technical replicates per biological replicate",
+             starts_with("ASVs_") ~ "ASVs", starts_with("Sequences_") ~ "Sequences") %>%
+  cols_align("right", columns = Sequences_after_averaging) %>%
+  fmt_number(columns = c(starts_with("ASVs_"), ends_with("taxonomic_filter")), decimals = 0) %>%
+  sub_missing(missing_text = "") %>%
+  tab_style(cell_text(weight = "bold"), locations = cells_body(rows = Station == "Total")) %>%
+  tab_source_note("* Two technical replicate files were averaged into one sample. ** Two biological replicates, each with two technical replicate files, were averaged into one sample. Samples without an asterisk have one file.") %>%
+  tab_source_note("Before taxonomic filtering: after decontam and removal of replicate files with 40,000 reads or fewer. After taxonomic filtering: Eukaryota only, without Opisthokonta. In both, values are summed over the replicate files, so an ASV found in two files counts twice.") %>%
+  tab_source_note("After averaging and ASV filter: replicate files averaged, then ASVs with fewer than 50 sequences across the data set removed. The Total row gives the number of different ASVs in the whole data set.")
+table_s1_gt
+
+gtsave(table_s1_gt, filename = "output-tables/supp-table-sequence-counts.docx")
+```
+
+Raw fastq file names, as a separate Word table because the names are long.
+
+```{r}
+table_s1_fastq_gt <- table_supp1 %>%
+  ungroup() %>%
+  arrange(Station, Depth) %>%
+  mutate(Depth = round(Depth, 1)) %>%
+  select(Station, Depth, STN_NISKIN, starts_with("Fastq_")) %>%
+  gt() %>%
+  cols_label(Depth = "Depth (m)", STN_NISKIN = "Sample", Fastq_R1 = "R1 fastq files", Fastq_R2 = "R2 fastq files",
+             Fastq_excluded_by_read_cutoff = "Excluded by read cutoff (R1 name)") %>%
+  tab_options(page.orientation = "landscape", table.font.size = px(9)) %>%
+  tab_source_note("All raw files of each sample are listed. Replicate files are separated by commas, in the same order for R1 and R2.") %>%
+  tab_source_note("Excluded by read cutoff: this file and its R2 pair had 40,000 reads or fewer after decontam and were not used in the analysis. The other file of the sample was used.") %>%
+  tab_source_note("The sequencing run also included controls (S0_N0) and sample S12_N10, which are not in this table.")
+table_s1_fastq_gt
+
+gtsave(table_s1_fastq_gt, filename = "output-tables/supp-table-fastq-files.docx")
 ```
 
 ```{r}
@@ -347,7 +497,7 @@ asv_wide_avg_matrix <- asv_long_avg_wtax_clean %>%
   column_to_rownames(var = "FeatureID") %>% 
   as.matrix()
 # dim(asv_wide_avg_matrix)
-# Working with 10563 ASVs
+# Working with 10,486 ASVs
 # dim(asv_long_avg_wtax_clean)
 ```
 
@@ -363,103 +513,7 @@ barplot(variance_clr, main = "Log-Ratio PCA Screeplot", xlab = "PC Axis", ylab =
 
 ```
 
-#### Plot PCA
-
-##### PCA with cluster
-
-```{r, fig.height=5, fig.width=6}
-# CLUSTER_COLOR <- c("#c85e82", "#efc85a", "#df9147","#6e9b4a", "#606aa9")
-# CLUSTER_NUM <- c(1, 2, 3, 4, 5)
-CLUSTER_COLOR <- c("#bd2a2a","#c85e82", "#efc85a", "#df9147","#47c475","#8b94b5","#6e9b4a", "#606aa9", "#524740")
-CLUSTER_NUM <- c(1, 2, 3, 4, 5, 6, 7, 8, 9)
-names(CLUSTER_NUM) <- CLUSTER_COLOR
-
-PCA_PLOT_kmeans <- data.frame(pca_clr$x, STN_NISKIN = rownames(pca_clr$x)) %>% 
-  select(PC1, PC2, PC3, STN_NISKIN) %>% 
-  left_join(table_wstn_wdepth) %>% 
-  # Factoring
-  mutate(depth_order = factor(DEPTH_BIN, levels = depth_bin)) %>% 
-  mutate(cluster_order = factor(CLUSTER, levels = (CLUSTER_NUM))) %>% 
-  mutate(SURFACE = case_when(
-    DEPTH_BIN == "< 5m" ~ "Surface",
-    TRUE ~ "sub-surface"
-  )) %>% 
-  ## Generate PCA plot
-  ggplot(aes(x = PC1, y = PC2, 
-             shape = SURFACE,
-             fill = cluster_order)) + # Try this for a supplementary figure.
-             # fill = depth_order)) +
-  geom_hline(yintercept = 0) + geom_vline(xintercept = 0, color = "#525252") +
-  geom_jitter(stroke = 0.6, size = 2.5, width = 0.8) +
-  # geom_jitter(stroke = 0.6, size = 2.5, width = 0.8, shape = 21) +
-  ylab(paste0('PC2 ',round(variance_clr[2]*100,2),'%')) +
-  xlab(paste0('PC1 ',round(variance_clr[1]*100,2),'%')) +
-  scale_shape_manual(values = c(21, 23)) +
-  scale_fill_manual(values = CLUSTER_COLOR) +
-  theme_bw() +
-  theme(axis.text = element_text(color="black", size=12),
-        legend.title = element_blank(),
-        panel.grid.major = element_line(color = "grey70", linetype = "dashed"),
-        axis.title = element_text(color="black", size= 12),
-        legend.text = element_text(color = "black", size = 8, face = "bold")) +
-  guides(fill = guide_legend(override.aes = list(
-    color = "black", 
-    shape = 22, 
-    size = 5)),
-    shape = guide_legend(override.aes = list(
-    color = "black", 
-    size = 5)))
-PCA_PLOT_kmeans
-```
-
-##### PCA with depth
-
-```{r, fig.height=5, fig.width=6}
-blues <- c("#dde4f0","#b7cae8","#96b3e3",
-           "#6b94d6","#3473d9", "#0b4fbd",
-           "#0b429c", "#07214a", "#081730")
-
-names(blues) <- depth_bin
-
-PCA_PLOT_depth <- data.frame(pca_clr$x, STN_NISKIN = rownames(pca_clr$x)) %>% 
-  select(PC1, PC2, PC3, STN_NISKIN) %>% 
-  left_join(table_wstn_wdepth) %>% 
-  # Factoring
-  mutate(depth_order = factor(DEPTH_BIN, levels = depth_bin)) %>% 
-  mutate(cluster_order = factor(CLUSTER, levels = (CLUSTER_NUM))) %>% 
-  mutate(SURFACE = case_when(
-    DEPTH_BIN == "< 5m" ~ "Surface",
-    TRUE ~ "sub-surface"
-  )) %>% 
-  ## Generate PCA plot
-  ggplot(aes(x = PC1, y = PC2, 
-             shape = SURFACE,
-             fill = depth_order)) +
-  geom_hline(yintercept = 0) + geom_vline(xintercept = 0, color = "#525252") +
-  geom_jitter(stroke = 0.6, size = 2.5, width = 0.8) +
-  # geom_jitter(stroke = 0.6, size = 2.5, width = 0.8, shape = 21) +
-  ylab(paste0('PC2 ',round(variance_clr[2]*100,2),'%')) +
-  xlab(paste0('PC1 ',round(variance_clr[1]*100,2),'%')) +
-  scale_shape_manual(values = c(21, 23)) +
-  scale_fill_manual(values = blues) +
-  coord_fixed() +
-  theme_bw() +
-  theme(axis.text = element_text(color="black", size=12),
-        legend.title = element_blank(),
-        panel.grid.major = element_line(color = "grey70", linetype = "dashed"),
-        axis.title = element_text(color="black", size= 12),
-        legend.text = element_text(color = "black", size = 8, face = "bold"),
-        # plot.margin = margin(2, 1, 2, 1, "cm")) +
-  plot.margin = margin(b = 0, unit = "pt")) +
-  guides(fill = guide_legend(override.aes = list(
-    color = "black", 
-    shape = 22, 
-    size = 5)),
-    shape = guide_legend(override.aes = list(
-    color = "black", 
-    size = 5)))
-PCA_PLOT_depth
-```
+The PCA is plotted in the Figure 3 section.
 
 ### PCA above DCM
 
@@ -494,12 +548,6 @@ barplot(variance_clr_abovedcm, main = "Log-Ratio PCA Screeplot", xlab = "PC Axis
 ```
 
 ```{r, fig.height=5, fig.width=6}
-blues <- c("#dde4f0","#b7cae8","#96b3e3",
-           "#6b94d6","#3473d9", "#0b4fbd",
-           "#0b429c", "#07214a", "#081730")
-
-names(blues) <- depth_bin
-
 pca_abovedcm <- data.frame(pca_clr_abovedcm$x, STN_NISKIN = rownames(pca_clr_abovedcm$x)) %>% 
   select(PC1, PC2, PC3, STN_NISKIN) %>% 
   left_join(table_wstn_wdepth) %>% 
@@ -588,131 +636,6 @@ SHANNON <- data.frame(shannon_all) %>%
     color = "black", 
     size = 5)))
 ```
-```{r, fig.width=6, fig.height=4}
-SHANNON_cluster <- data.frame(shannon_all) %>% 
-  rownames_to_column(var = "STN_NISKIN") %>% 
-  left_join(table_wstn_wdepth) %>% 
-  # Factoring
-  mutate(depth_order = factor(DEPTH_BIN, levels = (depth_bin))) %>% 
-  mutate(STN_ORDER = factor(as.character(Station), levels = stn_order_shore_offshore)) %>% 
-  mutate(transect_order = factor(TRANSECT, levels = c("transect1","transect2","transect3"), labels = c("Transect 1", "Transect 2", "Transect 3"))) %>% 
-  mutate(cluster_order = factor(CLUSTER, levels = (CLUSTER_NUM))) %>% 
-  mutate(SURFACE = case_when(
-    DEPTH_BIN == "< 5m" ~ "Surface",
-    TRUE ~ "sub-surface"
-  )) %>% 
- #
-  ggplot(aes(x = STN_ORDER, y = shannon_all, 
-             shape = SURFACE,
-             fill = cluster_order)) +
-  facet_grid(cols = vars(transect_order), scale = "free_x") +
-  geom_jitter(stroke = 0.6, width = 0.2, size = 3) +
-  scale_shape_manual(values = c(21, 23)) +
-    scale_fill_manual(values = CLUSTER_COLOR) +
-  theme_bw() + theme(axis.text = element_text(color="black", size=12),
-        legend.title = element_blank(),
-        panel.grid.major = element_line(color = "grey70", linetype = "dashed"),
-        axis.title = element_text(color="black", size= 12),
-        legend.text = element_text(color = "black", size = 8, face = "bold"),
-        # plot.margin = margin(2, 1, 2, 1, "cm"),
-        plot.margin = margin(b = 0, unit = "pt"),
-        strip.text = element_text(color="black", size=12),
-        strip.background = element_blank()) +
-    labs(y = "Shannon Diversity", x = "Station") +
-  guides(fill = guide_legend(override.aes = list(
-    color = "black", 
-    shape = 22, 
-    size = 5, reverse = FALSE)),
-    shape = guide_legend(override.aes = list(
-    color = "black", 
-    size = 5)))
-
-
-SHANNON_cluster
-```
-```{r, fig.width=6, fig.height=4}
-SHANNON_depth <- data.frame(shannon_all) %>% 
-  rownames_to_column(var = "STN_NISKIN") %>% 
-  left_join(table_wstn_wdepth) %>% 
-  # Factoring
-  mutate(depth_order = factor(DEPTH_BIN, levels = (depth_bin))) %>% 
-  mutate(STN_ORDER = factor(as.character(Station), levels = stn_order_shore_offshore)) %>% 
-  mutate(transect_order = factor(TRANSECT, levels = c("transect1","transect2","transect3"), labels = c("Transect 1", "Transect 2", "Transect 3"))) %>% 
-  mutate(cluster_order = factor(CLUSTER, levels = (CLUSTER_NUM))) %>% 
-  mutate(SURFACE = case_when(
-    DEPTH_BIN == "< 5m" ~ "Surface",
-    TRUE ~ "sub-surface"
-  )) %>% 
- #
-  ggplot(aes(x = STN_ORDER, y = shannon_all, 
-             shape = SURFACE,
-             fill = depth_order)) +
-  facet_grid(cols = vars(transect_order), scale = "free_x") +
-  geom_jitter(stroke = 0.6, width = 0.2, size = 3) +
-  scale_shape_manual(values = c(21, 23)) +
-    scale_fill_manual(values = blues) +
-  theme_bw() + theme(axis.text = element_text(color="black", size=12),
-        legend.title = element_blank(),
-        panel.grid.major = element_line(color = "grey70", linetype = "dashed"),
-        axis.title = element_text(color="black", size= 12),
-        legend.text = element_text(color = "black", size = 8, face = "bold"),
-        # plot.margin = margin(2, 1, 2, 1, "cm"),
-        plot.margin = margin(b = 0, unit = "pt"),
-        strip.text = element_text(color="black", size=12),
-        strip.background = element_blank()) +
-    labs(y = "Shannon Diversity", x = "Station") +
-  guides(fill = guide_legend(override.aes = list(
-    color = "black", 
-    shape = 22, 
-    size = 5, reverse = FALSE)),
-    shape = guide_legend(override.aes = list(
-    color = "black", 
-    size = 5)))
-
-
-SHANNON_depth
-```
-```{r, fig.height=4, fig.width=6}
-SHANNON_depth_profile <- data.frame(shannon_all) %>% 
-  rownames_to_column(var = "STN_NISKIN") %>% 
-  left_join(table_wstn_wdepth) %>% 
-  # Factoring
-  mutate(depth_order = factor(DEPTH_BIN, levels = (depth_bin))) %>% 
-  mutate(STN_ORDER = factor(as.character(Station), levels = stn_order_shore_offshore)) %>% 
-  mutate(transect_order = factor(TRANSECT, levels = c("transect1","transect2","transect3"), labels = c("Transect 1", "Transect 2", "Transect 3"))) %>% 
-  mutate(cluster_order = factor(CLUSTER, levels = (CLUSTER_NUM))) %>% 
-  mutate(SURFACE = case_when(
-    DEPTH_BIN == "< 5m" ~ "Surface",
-    TRUE ~ "sub-surface"
-  )) %>% 
- #
-  ggplot(aes(y = Depth, x = shannon_all, 
-             shape = SURFACE,
-             fill = depth_order)) +
-  facet_grid(cols = vars(transect_order), scale = "free_y") +
-  geom_hline(yintercept = table_wstn_wdepth$DCM, colour = "red", alpha = 0.2) +
-  geom_point(stroke = 0.6, size = 3) +
-  scale_y_reverse() +
-  scale_shape_manual(values = c(21, 23)) +
-    scale_fill_manual(values = blues) +
-  theme_bw() + theme(axis.text = element_text(color="black", size=12),
-        legend.title = element_blank(),
-        panel.grid.major = element_line(color = "grey70", linetype = "dashed"),
-        axis.title = element_text(color="black", size= 12),
-        legend.text = element_text(color = "black", size = 8, face = "bold"),
-        # plot.margin = margin(2, 1, 2, 1, "cm"),
-        plot.margin = margin(b = 0, unit = "pt"),
-        strip.text = element_text(color="black", size=12),
-        strip.background = element_blank()) +
-    labs(x = "Shannon Diversity", y = "Depth (m)") +
-  guides(fill = guide_legend(override.aes = list(
-    color = "black", 
-    shape = 22, 
-    size = 5, reverse = FALSE)),
-    shape = guide_legend(override.aes = list(
-    color = "black", 
-    size = 5)))
-```
 
 
 ### Inverse Simpson
@@ -746,6 +669,221 @@ guides(fill = guide_legend(override.aes = list(
 SIMPSON
 ```
 
+## Alpha diversity statistics
+
+Statistical tests for alpha diversity (R1.4), on diversity computed from the corrected, replicate-averaged table (main text). Rarefied values are used only in the supplement (next section) to show that results do not depend on sequencing depth.
+
+```{r}
+# theme_gom and asv_matrix are defined in the k-means section near the top
+
+# One row per sample, with ordered depth bins
+meta_div <- table_supp %>%
+  ungroup() %>%
+  distinct(STN_NISKIN, .keep_all = TRUE) %>%
+  mutate(DEPTH_BIN = factor(DEPTH_BIN, levels = depth_bin))
+
+```
+
+### Rarefied diversity (supplement)
+
+**What this does:** samples with more reads always show more ASVs. Here every sample is randomly subsampled to the same number of reads (the depth of the smallest sample), and richness, Shannon and inverse Simpson are computed on the subsample. This is repeated 100 times and averaged.
+
+**Input:** rarefying needs integer counts, so the raw counts of the replicate files are **summed** for each sample (the replicate *average* is not an integer). Only ASVs that passed the abundance filter are used.
+
+```{r}
+# Per-replicate integer counts (after decontam, controls and < 40,000-read files removed)
+load("input-data/asv_wtax_qc_GoM23_102025.RData")   # asv_long_cleaned, samples_too_low
+
+euk_long <- asv_long_cleaned %>%
+  # File names look like GOM23_S1_N5_18S_REP1; pieces 2 and 3 are station and Niskin
+  separate(SAMPLES, into = c("gom", "STATION", "NISKIN"), sep = "_",
+           remove = FALSE, extra = "drop") %>%
+  unite(STN_NISKIN, STATION, NISKIN, sep = "_") %>%
+  filter(!STN_NISKIN %in% c("S12_N10", "S0_N0")) %>%
+  filter(Domain == "Eukaryota", Supergroup != "nucl") %>%
+  filter(is.na(Division) | Division != "Opisthokonta") %>%   # same filter as GoM-2023-amplicons.qmd
+  select(FeatureID, SAMPLES, STN_NISKIN, SEQUENCE_COUNT)
+
+asvs_keep <- unique(asv_long_avg_wtax_clean$FeatureID)
+```
+
+```{r}
+# Sample x ASV matrix of summed raw counts (integers), eukaryotes only,
+# restricted to the ASVs that passed the abundance filter
+sample_int_matrix <- euk_long %>%
+  filter(FeatureID %in% asvs_keep) %>%
+  group_by(STN_NISKIN, FeatureID) %>%
+  summarise(COUNT = sum(SEQUENCE_COUNT), .groups = "drop") %>%
+  pivot_wider(names_from = FeatureID, values_from = COUNT, values_fill = 0) %>%
+  column_to_rownames("STN_NISKIN") %>%
+  as.matrix()
+
+# Rarefy every sample to the read depth of the smallest sample
+rarefy_depth <- min(rowSums(sample_int_matrix))
+cat("All samples rarefied to", format(rarefy_depth, big.mark = ","), "sequences\n")
+```
+
+
+Run 100 iterations. Each sample is rarefied for the ~101k above and the three diversity metrics are computed again. 
+
+```{r}
+n_iterations <- 100
+
+rarefied_runs <- map_dfr(seq_len(n_iterations), function(i) {
+  set.seed(i)  # a different, reproducible subsample each iteration
+  sub <- rrarefy(sample_int_matrix, sample = rarefy_depth)
+  tibble(STN_NISKIN = rownames(sub),
+         ITERATION = i,
+         Richness_rare = rowSums(sub > 0),
+         Shannon_rare = diversity(sub, index = "shannon"),
+         InvSimpson_rare = diversity(sub, index = "invsimpson"))
+})
+
+# Average across iterations (the standard deviation shows how much subsampling noise there is)
+rarefied_div <- rarefied_runs %>%
+  group_by(STN_NISKIN) %>%
+  summarise(across(c(Richness_rare, Shannon_rare, InvSimpson_rare),
+                   list(mean = mean, sd = sd), .names = "{.col}_{.fn}")) %>%
+  rename(Richness_rare = Richness_rare_mean,
+         Shannon_rare = Shannon_rare_mean,
+         InvSimpson_rare = InvSimpson_rare_mean)
+
+# Subsampling noise is small if the SDs are small relative to the means
+rarefied_div %>%
+  summarise(across(ends_with("_sd"), max))
+```
+
+### Rarefaction curves (supplement)
+
+Curves are built from the **raw integer counts of each replicate file**. If a curve flattens before 40,000 reads (dashed line), the cutoff captures most of the ASVs in that sample.
+
+```{r}
+# File x ASV matrix of raw counts (eukaryotes only, before the ASV abundance filter)
+file_matrix <- euk_long %>%
+  select(SAMPLES, FeatureID, SEQUENCE_COUNT) %>%
+  pivot_wider(names_from = FeatureID, values_from = SEQUENCE_COUNT, values_fill = 0) %>%
+  column_to_rownames("SAMPLES") %>%
+  as.matrix()
+
+# rarecurve(tidy = TRUE) returns a data frame we can plot with ggplot
+rare_df <- rarecurve(file_matrix, step = 5000, tidy = TRUE) %>%
+  as_tibble() %>%
+  rename(SAMPLES = Site, READS = Sample, ASVS = Species) %>%
+  separate(SAMPLES, into = c("gom", "STATION", "NISKIN"), sep = "_",
+           remove = FALSE, extra = "drop") %>%
+  unite(STN_NISKIN, STATION, NISKIN, sep = "_") %>%
+  left_join(meta_div %>% select(STN_NISKIN, DEPTH_BIN), by = "STN_NISKIN")
+
+plot_rarefaction <- ggplot(rare_df, aes(x = READS, y = ASVS, group = SAMPLES, color = DEPTH_BIN)) +
+  geom_line(linewidth = 0.4, alpha = 0.8) +
+  geom_vline(xintercept = 40000, linetype = "dashed") +
+  scale_color_viridis_d(option = "mako", end = 0.9, direction = -1) +
+  scale_x_continuous(labels = scales::label_comma()) +
+  labs(x = "Sequences sampled", y = "Number of ASVs") +
+  theme_gom
+plot_rarefaction
+# ggsave("figures/supp-rarefaction-curves.svg", width = 7, height = 4, device = "svg")
+```
+
+### Combine diversity estimates with metadata
+
+**Main text vs. supplement:** the main text reports diversity from the corrected, replicate-averaged table (`Shannon_H`, `InvSimpson_H`), as in Figure 3. The rarefied values (`_rare`) are used only in the supplement, to show that the results do not change when every sample has the same sequencing depth.
+
+```{r}
+alpha_df <- tibble(STN_NISKIN = rownames(asv_matrix),
+                   Shannon_H = diversity(asv_matrix, index = "shannon"),
+                   InvSimpson_H = diversity(asv_matrix, index = "invsimpson"),
+                   Observed_ASVs = rowSums(asv_matrix > 0)) %>%
+  left_join(rarefied_div %>% select(STN_NISKIN, Richness_rare, Shannon_rare, InvSimpson_rare), by = "STN_NISKIN") %>%
+  left_join(meta_div, by = "STN_NISKIN")
+
+# Supplement: how well do unrarefied (main text) and rarefied (supplement) values agree?
+# Spearman correlation: 1 = samples are ranked identically
+alpha_df %>%
+  summarise(Shannon = cor(Shannon_H, Shannon_rare, method = "spearman"),
+            InvSimpson = cor(InvSimpson_H, InvSimpson_rare, method = "spearman"),
+            Richness = cor(Observed_ASVs, Richness_rare, method = "spearman")) %>%
+  round(3)
+```
+
+```{r}
+#| fig-height: 6
+#| fig-width: 9
+# Long format: one row per sample x index, labelled main text vs. supplement (rarefied)
+alpha_long <- alpha_df %>%
+  select(STN_NISKIN, DEPTH_BIN, Shannon_H, InvSimpson_H, Shannon_rare, InvSimpson_rare) %>%
+  pivot_longer(-c(STN_NISKIN, DEPTH_BIN), names_to = "INDEX", values_to = "VALUE") %>%
+  mutate(VERSION = if_else(str_detect(INDEX, "_rare"), "Rarefied (supplement)", "Main text"),
+         INDEX = str_remove(INDEX, "_H|_rare"))
+
+ggplot(alpha_long, aes(x = DEPTH_BIN, y = VALUE)) +
+  geom_boxplot(outlier.shape = NA, fill = "grey90") +
+  geom_jitter(width = 0.15, shape = 21, fill = "grey30", color = "white", size = 2) +
+  facet_grid(INDEX ~ VERSION, scales = "free_y") +
+  labs(x = NULL, y = "Diversity") +
+  theme_gom +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+
+# ggsave("figures/supp-diversity-rare-example.svg", width = 9, height = 6, device = "svg")
+```
+
+### Statistical tests
+
+Exploring how *depth* is the most important factor.
+
+#### Kruskal-Wallis + Dunn's test across depth bins
+
+Non-parametric, so no normality assumption. Dunn's post-hoc test with Benjamini-Hochberg correction says which depth bins differ.
+
+```{r}
+# Run for each index, for both the main-text and rarefied (supplement) versions
+kw_results <- alpha_long %>%
+  group_by(VERSION, INDEX) %>%
+  kruskal_test(VALUE ~ DEPTH_BIN)
+kw_results
+
+# Which depth bins differ? (main-text Shannon)
+dunn_results <- alpha_long %>%
+  filter(INDEX == "Shannon", VERSION == "Main text") %>%
+  dunn_test(VALUE ~ DEPTH_BIN, p.adjust.method = "BH") %>%
+  filter(p.adj < 0.05)
+dunn_results
+```
+
+#### Mixed model: which variables explain Shannon diversity?
+
+Mixed model test - samples from the same station (CTD cast) are not independent. Add `(1 | STN_ORDER)` as a random effect. Ask which fixed effects matter: depth (log-transformed, since diversity changes fastest near the surface), distance from the Mississippi outflow and water mass.
+
+Variables are scaled so that their coefficients can be compared directly: a _larger absolute coefficient_ means a stronger effect.
+
+```{r}
+lmm_df <- alpha_df %>%
+  mutate(log_depth = scale(log10(Depth))[, 1],
+         dist_outflow_km = scale(DIST_OUTFLOW / 1000)[, 1])
+
+# Main text: Shannon from the replicate-averaged table
+lmm_shannon <- lmer(Shannon_H ~ log_depth + dist_outflow_km + WATER_MASS + (1 | STN_ORDER),
+                    data = lmm_df)
+
+# Type II Wald chi-square tests for each fixed effect
+Anova(lmm_shannon, type = "II")
+
+# Standardised coefficients (compare their magnitude)
+summary(lmm_shannon)$coefficients %>% round(3)
+
+# Supplement: the same model on rarefied Shannon; the conclusions should match
+lmm_shannon_rare <- update(lmm_shannon, Shannon_rare ~ .)
+
+bind_rows(
+  Anova(lmm_shannon, type = "II") %>% as_tibble(rownames = "Term") %>% mutate(VERSION = "Main text"),
+  Anova(lmm_shannon_rare, type = "II") %>% as_tibble(rownames = "Term") %>% mutate(VERSION = "Rarefied (supplement)")
+) %>%
+  select(VERSION, Term, Chisq, Df, p = `Pr(>Chisq)`) %>%
+  mutate(across(c(Chisq, p), ~ round(.x, 4)))
+```
+Water mass is the most significant determining factor. The effect of depth cannot be separated from water mass when they are both considered in the model. 
+
+
 ## T-S plot
 
 ```{r}
@@ -768,16 +906,10 @@ Portela, E., M. Tenreiro, E. Pallàs-Sanz, T. Meunier, A. Ruiz-Angulo, R. Sosa-G
 
 AAIW - Antarctic Intermediate Water CSWr - Caribbean Surface Water Remnant GCW - Gulf Common Water NADW - North Atlantic Deep Water NASUW - North Atlantic Subtropical Underwater TACW - Tropical Atlantic Central Water TACWn - Tropical Atlantic Central Water (nucleus)
 
-## Plot K-means T-S plotß
+## Plot K-means T-S plot
 
 ```{r, fig.width=6, fig.height=6}
 # head(table1_wfeature)
-# CLUSTER_COLOR <- c("#c85e82", "#efc85a", "#df9147","#6e9b4a", "#606aa9")
-# CLUSTER_NUM <- c(1, 2, 3, 4, 5)
-CLUSTER_COLOR <- c("#bd2a2a","#c85e82", "#efc85a", "#df9147","#47c475","#8b94b5","#6e9b4a", "#606aa9", "#524740")
-CLUSTER_NUM <- c(1, 2, 3, 4, 5, 6, 7, 8, 9)
-names(CLUSTER_NUM) <- CLUSTER_COLOR
-
 ts_cluster_df <- table_supp %>% 
   mutate(cluster_order = factor(CLUSTER, levels = (CLUSTER_NUM))) %>% 
   mutate(SURFACE = case_when(
@@ -866,310 +998,239 @@ ts_depth <- ggplot() +
   labs(x = "Salinity (ppt)", y = "Temperature (°C)")
 ts_depth
 ```
-
-
-### Combine pca and diversity
-
-#### By depth
-
-```{r, fig.width=8, fig.height=7}
-(SHANNON_depth_profile + theme(legend.position = "none")) / (PCA_PLOT_depth) + 
-  plot_layout(nrow = 2, widths = c(1, 0.5)) + 
-  plot_annotation(tag_levels = c("A"))
-# ggsave("figures/diversity-pca-by-DEPTH.svg", width = 8, height = 7, device = "svg", limitsize = FALSE)
+```{r, fig.height=5, fig.width=10}
+ts_cluster + ts_depth + plot_layout(nrow = 1)
+# ggsave("figures/tsplot-comparison.svg", width = 10, height = 5, device = "svg", limitsize = FALSE)
 ```
 
+Depth and cluster in one T-S plot: fill = depth bin, shape = k-means cluster. Points are not jittered, so salinity and temperature are exact.
 
-```{r, fig.width=8, fig.height=7}
-(SHANNON_depth) / ((PCA_PLOT_depth) + theme(legend.position = "none") + (ts_depth + theme(legend.position = "right"))) + plot_layout(nrow = 2, heights = c(0.8, 1, 1)) + plot_annotation(tag_levels = c("A"))
-# ggsave("figures/diversity-pca-ts-plot-DEPTH.svg", width = 8, height = 7, device = "svg", limitsize = FALSE)
+```{r, fig.width=7.5, fig.height=6.5}
+# One row per sample
+ts_depth_cluster_df <- ts_cluster_df %>% 
+  ungroup() %>% 
+  distinct(STN_NISKIN, Salinity, Temperature, depth_order, cluster_order) %>% 
+  arrange(desc(cluster_order))   # cluster 3 is drawn first, so the many deep points do not hide clusters 1 and 2
+stopifnot(nrow(ts_depth_cluster_df) == 90, !anyNA(ts_depth_cluster_df),
+          between(ts_depth_cluster_df$Salinity, 25, 41))   # no sample is outside the x-axis limits
+
+ts_depth_cluster <- ggplot() +
+  # water masses
+  geom_rect(data = water_mass_mod, aes(xmin = SAL_MIN_2, xmax = SAL_MAX, ymin = TEMP_MIN, ymax = TEMP_MAX, color = Watermass, linetype = Watermass),
+            fill = "grey80", linewidth = 0.5, alpha = 0.2) +
+    scale_color_manual(values = c("#7116c7", "black", "black", "#f571be", "#db3e25", "#339ef5", "#339ef5")) +
+  scale_linetype_manual(values = c("solid", "longdash", "dotted", "solid", "dotted", "longdash", "dotted")) +
+  geom_text_repel(data = water_mass_mod, size = 3, fontface = "bold", color = "black", 
+                  aes(label = Watermass, x = SAL_MIN_2, y = TEMP_MIN),
+                  box.padding = 1.5, nudge_x = .25, nudge_y = .5,
+                  segment.linetype = 3, segment.alpha = 0.8,
+                  segment.curvature = -1e-20, force = 1,
+                  point.padding = 0.5, seed = 1234) +
+  # samples
+  geom_point(data = ts_depth_cluster_df, aes(x = Salinity, y = Temperature, fill = depth_order, shape = cluster_order), stroke = 0.6, size = 2.5, color = "black") +
+  scale_fill_manual(values = blues, name = "Depth") + 
+  scale_shape_manual(values = c("1" = 21, "2" = 22, "3" = 24), name = "k-means cluster") +
+  scale_x_continuous(limits = c(25, 41)) +
+  theme_bw() +
+  theme(axis.text = element_text(color="black", size=12),
+        legend.title = element_text(color = "black", size = 9, face = "bold"),
+        panel.grid.major = element_line(color = "grey80", linetype = "dashed"),
+        axis.title = element_text(color="black", size= 12),
+        legend.text = element_text(color = "black", size = 8, face = "bold"),
+        legend.key.size = unit(14, "pt"),
+        plot.margin = margin(6, 6, 6, 6, unit = "pt")) +
+  guides(fill = guide_legend(order = 1, override.aes = list(color = "black", shape = 21, size = 4)),
+         shape = guide_legend(order = 2, override.aes = list(color = "black", fill = "white", size = 4)),
+         color = guide_legend(order = 3, title = "Water mass"),
+         linetype = guide_legend(order = 3, title = "Water mass")) +
+  labs(x = "Salinity (ppt)", y = "Temperature (°C)")
+ts_depth_cluster
+# ggsave("figures/tsplot-depth-cluster.svg", ts_depth_cluster, width = 7.5, height = 6.5, device = "svg", limitsize = FALSE)
 ```
-#### By cluster
-```{r, fig.width=8, fig.height=7}
-(SHANNON_cluster) / ((PCA_PLOT_kmeans) + theme(legend.position = "none") + (ts_cluster + theme(legend.position = "right"))) + plot_layout(nrow = 2, heights = c(0.8, 1, 1)) + plot_annotation(tag_levels = c("A"))
-# ggsave("figures/diversity-pca-ts-plot-CLUSTER.svg", width = 8, height = 7, device = "svg", limitsize = FALSE)
-```
 
-# Dendrogram by k-mean cluster
+# Figure 3: diversity, community composition and water properties
 
-Import kmeans clustering. Order all samples by k-mean cluster.
-
-Get order of kmeans clusters 1 to 5, with station niskin order.
+**New Figure 3 (Dec 2026).** The older versions are in `ARCHIVE-figure3-original.R`. In all three panels, fill = depth bin and shape = k-means cluster, with one point per sample. A: Shannon diversity by station. B: PCA of the community. C: T-S plot, with the water mass boxes labelled directly. Shannon values, PCA scores, salinity and temperature are exact; points in A are only spread sideways within a station.
 
 ```{r}
-table_kmeans_order <- table_supp %>% 
-  mutate(cluster_order = factor(CLUSTER, levels = (CLUSTER_NUM))) %>% 
-  select(cluster_order, CLUSTER, STN_NISKIN, Depth) %>% distinct() %>% 
-  arrange(cluster_order, Depth)
-stn_bykmeans <- rev(as.character(table_kmeans_order$STN_NISKIN))
-stn_bykmeans
+# Same scales, legends and text sizes in every panel, so the legends can be shared
+fig3_style <- list(
+  scale_fill_manual(values = blues, name = "Depth", drop = FALSE),
+  scale_shape_manual(values = c("1" = 21, "2" = 22, "3" = 24), name = "k-means cluster", drop = FALSE),
+  guides(fill = guide_legend(order = 1, ncol = 1, override.aes = list(color = "black", shape = 21, size = 3)),
+         shape = guide_legend(order = 2, ncol = 1, override.aes = list(color = "black", fill = "white", size = 3)),
+         color = "none", linetype = "none"),
+  theme_bw(),
+  theme(axis.text = element_text(color = "black", size = 8),
+        axis.title = element_text(color = "black", size = 9),
+        strip.text = element_text(color = "black", size = 9),
+        strip.background = element_blank(),
+        panel.grid.major = element_line(color = "grey80", linetype = "dashed", linewidth = 0.3),
+        panel.grid.minor = element_blank(),
+        legend.title = element_text(color = "black", size = 8, face = "bold"),
+        legend.text = element_text(color = "black", size = 8),
+        legend.key.size = unit(10, "pt")))
+
+# One row per sample: metadata, Shannon, PCA scores, salinity and temperature
+# (depth_order and cluster_order come from ts_cluster_df, made for the T-S plots above)
+fig3_df <- ts_cluster_df %>% 
+  ungroup() %>% 
+  distinct(STN_NISKIN, Station, TRANSECT, depth_order, cluster_order, Salinity, Temperature) %>% 
+  inner_join(data.frame(shannon_all) %>% rownames_to_column(var = "STN_NISKIN"), by = "STN_NISKIN") %>% 
+  inner_join(data.frame(pca_clr$x[, 1:2]) %>% rownames_to_column(var = "STN_NISKIN"), by = "STN_NISKIN") %>% 
+  mutate(STN_ORDER = factor(as.character(Station), levels = stn_order_shore_offshore),
+         transect_order = factor(TRANSECT, levels = c("transect1", "transect2", "transect3"), labels = c("Transect 1", "Transect 2", "Transect 3"))) %>% 
+  arrange(desc(cluster_order))   # cluster 3 is drawn first, so the many deep points do not hide clusters 1 and 2
+stopifnot(nrow(fig3_df) == 90, n_distinct(fig3_df$STN_NISKIN) == 90, !anyNA(fig3_df))
+
+# Panel A: Shannon diversity by station
+fig3_shannon <- ggplot(fig3_df, aes(x = STN_ORDER, y = shannon_all, fill = depth_order, shape = cluster_order)) +
+  facet_grid(cols = vars(transect_order), scales = "free_x") +
+  geom_point(position = position_jitter(width = 0.2, height = 0, seed = 1234), stroke = 0.4, size = 2, color = "black") +
+  labs(y = "Shannon Diversity", x = "Station") +
+  fig3_style
+
+# Panel B: PCA
+fig3_pca <- ggplot(fig3_df, aes(x = PC1, y = PC2, fill = depth_order, shape = cluster_order)) +
+  geom_hline(yintercept = 0, linewidth = 0.3) + geom_vline(xintercept = 0, color = "#525252", linewidth = 0.3) +
+  geom_point(stroke = 0.4, size = 2, color = "black") +
+  labs(x = paste0("PC1 ", round(variance_clr[1] * 100, 2), "%"),
+       y = paste0("PC2 ", round(variance_clr[2] * 100, 2), "%")) +
+  coord_fixed() +
+  fig3_style
+
+# Panel C: T-S plot. Water mass labels: text position and the point of the box it refers to
+fig3_ts_labels <- tribble(
+  ~Watermass, ~x_lab, ~y_lab, ~x_box, ~y_box,
+  "CSWr",     27,     26.5,   27,     26.5,
+  "GCW",      27,     21,     27,     21,
+  "NASUW",    38.8,   23.5,   38.8,   23.5,
+  "TACW",     38.6,   17,     36.6,   17,
+  "TACWn",    38.6,   11,     35.9,   11,
+  "AAIW",     38.6,   7,      35.1,   6,
+  "NADW",     38.6,   3.6,    35.1,   4)
+
+fig3_ts <- ggplot() +
+  geom_rect(data = water_mass_mod, aes(xmin = SAL_MIN_2, xmax = SAL_MAX, ymin = TEMP_MIN, ymax = TEMP_MAX, color = Watermass, linetype = Watermass),
+            fill = "grey80", linewidth = 0.4, alpha = 0.2) +
+  scale_color_manual(values = c("#7116c7", "black", "black", "#f571be", "#db3e25", "#339ef5", "#339ef5")) +
+  scale_linetype_manual(values = c("solid", "longdash", "dotted", "solid", "dotted", "longdash", "dotted")) +
+  geom_point(data = fig3_df, aes(x = Salinity, y = Temperature, fill = depth_order, shape = cluster_order), stroke = 0.4, size = 2, color = "black") +
+  # label positions are set by hand so that they do not cover the samples
+  geom_segment(data = fig3_ts_labels, aes(x = x_lab, y = y_lab, xend = x_box, yend = y_box), linewidth = 0.3, linetype = "dotted") +
+  geom_label(data = fig3_ts_labels, aes(x = x_lab, y = y_lab, label = Watermass), size = 2.6, fontface = "bold",
+             fill = "white", border.color = NA, label.padding = unit(1, "pt")) +
+  scale_x_continuous(limits = c(25, 41)) +
+  labs(x = "Salinity (ppt)", y = "Temperature (°C)") +
+  fig3_style
 ```
 
-Get color assignments
+```{r, fig.width=7, fig.height=5.6}
+# A across the top, B and C below; both legends in one column on the right
+figure3 <- fig3_shannon + fig3_pca + fig3_ts +
+  plot_layout(design = "AA\nBC", heights = c(1, 1), guides = "collect") +
+  plot_annotation(tag_levels = "A") &
+  theme(legend.position = "right", legend.box = "vertical", legend.box.just = "left",
+        legend.margin = margin(4, 0, 4, 0), plot.margin = margin(3, 4, 3, 3),
+        plot.tag = element_text(face = "bold", size = 11))
+figure3
+# ggsave("figures/figure3-shannon-pca-ts.svg", figure3, width = 7, height = 5.6, device = "svg")
+```
+
+
+# Figure 4: protist composition by water mass
+
+**Revised Dec 2026.** Relative sequence abundance of nine protist groups in each of the 90 samples. Samples are grouped by water mass and ordered from shallow to deep within each one; the two strips on the left show the transect and depth bin. Diatoms are shown separately from the other Gyrista. The original Figure 4 (environmental heat map, composition and total ASVs) is in `ARCHIVE-figure4-original.R`.
 
 ```{r}
-# CLUSTER_COLOR <- c("#c85e82", "#efc85a", "#df9147","#6e9b4a", "#606aa9")
-# CLUSTER_NUM <- c(1, 2, 3, 4, 5)
-CLUSTER_COLOR <- c("#bd2a2a","#c85e82", "#efc85a", "#df9147","#47c475","#8b94b5","#6e9b4a", "#606aa9", "#524740")
-CLUSTER_NUM <- c(1, 2, 3, 4, 5, 6, 7, 8, 9)
-names(CLUSTER_NUM) <- CLUSTER_COLOR
+# SKH: response to review comment changes
+fig4_water_masses <- c("Uncharacterized Upper", "CSWr", "GCW", "TACW", "TACWn", "Uncharacterized Deep")
+diatom_classes <- c("Bacillariophyceae", "Mediophyceae", "Coscinodiscophyceae")
 
-blues <- c("#dde4f0","#b7cae8","#96b3e3",
-           "#6b94d6","#3473d9", "#0b4fbd",
-           "#0b429c", "#07214a", "#081730")
+# One row per sample, ordered by water mass and then depth
+fig4_meta <- table_supp %>%
+  ungroup() %>%
+  distinct(STN_NISKIN, .keep_all = TRUE) %>%
+  mutate(WM = factor(WATER_MASS, levels = fig4_water_masses,
+                     labels = c("Unchar.\nupper", "CSWr", "GCW", "TACW", "TACWn", "Unchar.\ndeep")),
+         DEPTH_BIN = factor(DEPTH_BIN, levels = depth_bin),
+         LABEL = paste0("Stn ", Station, ", ", if_else(Depth < 10, round(Depth, 1), round(Depth)), " m")) %>%
+  arrange(WM, Depth) %>%
+  mutate(SAMPLE_ORDER = factor(STN_NISKIN, levels = rev(STN_NISKIN)))
+stopifnot(!anyNA(fig4_meta$WM))   # every water mass must be in fig4_water_masses
 
-names(blues) <- depth_bin
+fig4_row_labels <- setNames(fig4_meta$LABEL, fig4_meta$STN_NISKIN)
 
-stn_order_seqs <- c(1, 2, 3, 4, 5, 
-                    9, 8, 7,
-                    11, 12, 14, 15)
-
-stn_order_color <- c("#e8dddc", "#e09f99", "#db756b","#d94638", "#db1e0d", 
-                     "#a89492", "#ad6f6a", "#a6453c", 
-                     "#4f4948", "#523735", "#4a221e", "#450d08")
-
-names(stn_order_color) <- stn_order_seqs
+# Percent of sequences in each group, per sample
+fig4_composition <- asv_long_avg_wtax_clean %>%
+  ungroup() %>%
+  mutate(GROUP = case_when(
+    Class == "Syndiniales" ~ "Syndiniales",
+    Subdivision == "Dinoflagellata" ~ "Dinoflagellates (no Syndiniales)",
+    Subdivision == "Radiolaria" ~ "Radiolaria",
+    Subdivision == "Ciliophora" ~ "Ciliates",
+    Subdivision == "Gyrista" & Class %in% diatom_classes ~ "Diatoms",
+    Subdivision == "Gyrista" ~ "Other Gyrista",
+    Subdivision == "Bigyra" ~ "Bigyra",
+    Supergroup == "Haptista" ~ "Haptista",
+    TRUE ~ "Other protists")) %>%
+  group_by(STN_NISKIN, GROUP) %>%
+  summarise(SEQ = sum(MEAN_REPS_seq), .groups = "drop") %>%
+  group_by(STN_NISKIN) %>%
+  mutate(PERCENT = 100 * SEQ / sum(SEQ)) %>%
+  ungroup() %>%
+  left_join(fig4_meta %>% select(STN_NISKIN, WM, SAMPLE_ORDER), by = "STN_NISKIN") %>%
+  mutate(GROUP = factor(GROUP, levels = rev(names(major_group_color))))
 ```
-
-Dendrogram assign lists
 
 ```{r}
-table_supp_dendro <- table_supp %>% 
-  mutate(cluster_order = factor(CLUSTER, levels = (CLUSTER_NUM))) %>%
-  mutate(stn_order = factor(STN_NISKIN, levels = (stn_bykmeans))) %>% 
-  mutate(depth_order = factor(DEPTH_BIN, levels = rev(depth_bin))) %>% 
-  mutate(water_mass_ORDER = factor(WATER_MASS, levels = water_mass_order)) %>% 
-  mutate(dist_outflow = DIST_OUTFLOW/1000) %>%
-  mutate(STN = factor(Station, levels = stn_order_seqs)) %>% 
-  mutate(OIL_COUNT = as.character(OilRig_Count)) %>% 
-  mutate(MLD_THRES = case_when(
-    grepl("Above", MLD_THRESHOLD) ~ "Above",
-    TRUE ~ "Below"),
-    SAL_THRES = case_when(
-    grepl("Above", SAL_THRESHOLD) ~ "Above",
-    TRUE ~ "Below"),
-    DCM_THRES = case_when(
-    grepl("Above", DCM_THRESHOLD) ~ "Above",
-    TRUE ~ "Below"),
-    O2_THRES = case_when(
-    grepl("Above", O2_THRESHOLD) ~ "Above",
-    TRUE ~ "Below"))
+fig4_theme <- theme_classic(base_size = 9) +
+  theme(axis.text = element_text(color = "black"),
+        strip.background = element_blank(),
+        panel.spacing = unit(3, "pt"),
+        legend.key.size = unit(9, "pt"),
+        legend.text = element_text(size = 8),
+        legend.title = element_text(size = 9),
+        plot.margin = margin(2, 2, 2, 2))
+
+# One-column color strip; left = TRUE adds the sample and water mass labels
+fig4_strip <- function(variable, colors, title, left = FALSE, labels = waiver()) {
+  ggplot(fig4_meta, aes(x = title, y = SAMPLE_ORDER, fill = .data[[variable]])) +
+    geom_tile(color = "white", linewidth = 0.3) +
+    scale_fill_manual(values = colors, name = title, labels = labels) +
+    scale_x_discrete(expand = c(0, 0), position = "top") +
+    scale_y_discrete(labels = fig4_row_labels) +
+    facet_grid(rows = vars(WM), scales = "free_y", space = "free_y", switch = "y") +
+    labs(x = NULL, y = NULL) +
+    fig4_theme +
+    theme(axis.line = element_blank(),
+          axis.ticks = element_blank(),
+          axis.text.x = element_text(angle = 90, hjust = 0, vjust = 0.5, size = 8),
+          axis.text.y = if (left) element_text(size = 7) else element_blank(),
+          strip.placement = "outside",
+          strip.text.y.left = if (left) element_text(angle = 0, size = 8, face = "bold") else element_blank())
+}
+
+fig4_transect <- fig4_strip("TRANSECT", transect_color, "Transect", left = TRUE, labels = c("1", "2", "3"))
+fig4_depth <- fig4_strip("DEPTH_BIN", blues, "Depth")
+
+fig4_bars <- ggplot(fig4_composition, aes(x = PERCENT, y = SAMPLE_ORDER, fill = GROUP)) +
+  geom_col(width = 0.88, color = "white", linewidth = 0.1) +
+  scale_fill_manual(values = major_group_color, name = "Protist group", breaks = names(major_group_color)) +
+  scale_x_continuous(expand = c(0, 0), breaks = seq(0, 100, 25)) +
+  facet_grid(rows = vars(WM), scales = "free_y", space = "free_y") +
+  labs(x = "Relative sequence abundance (%)", y = NULL) +
+  fig4_theme +
+  theme(axis.text.y = element_blank(),
+        axis.ticks.y = element_blank(),
+        strip.text = element_blank())
 ```
 
-Set variables.
-
-```{r}
-variable_fill <- list(
-  "K-means" = "cluster_order",
-  "Depth" = "depth_order",
-  "Water mass" = "water_mass_ORDER",
-  "Station" = "STN",
-  "MLD" = "MLD_THRES",
-  "DCM" = "DCM_THRES",
-  "O2 min" = "O2_THRES",
-  "Sal max" = "SAL_THRES",
-  "Distance" = "dist_outflow",
-  "Transect" = "TRANSECT",
-  "Oil Rigs" = "OIL_COUNT",
-  "Day Night" = "DAY_NIGHT",
-  "Cells/ml" = "Prok_count",
-  # Nutrients
-  "Oxygen" = "Oxygen_CTD",
-  "NO2" = "NO2",
-  "NO3" = "NO3",
-  "NH4" = "NH4",
-  "PO4" = "PO4",
-  "SIL" = "SIL",
-  "DIC" = "DIC",
-  "TA" = "TA"
-)
-```
-
-Set scales.
-
-```{r}
-scale_fill <- list(
-  scale_fill_manual(values = CLUSTER_COLOR, guide = guide_legend(order = 1)), #kmeans
-  scale_fill_manual(values = blues, guide = guide_legend(reverse = TRUE, order = 2)), # depth
-  scale_fill_manual(values = water_mass_color, guide = guide_legend(reverse = TRUE, order = 3)), #water mass
-  scale_fill_manual(values = stn_order_color, guide = guide_legend(reverse = FALSE, order = 4)), # station
-  scale_fill_manual(values = c("#d8d8f0", "#181752"), guide = guide_legend(order = 5)), #MLD
-  scale_fill_manual(values = c("#d8d8f0", "#181752")), #DCM
-  scale_fill_manual(values = c("#d8d8f0", "#181752")), #O2
-  scale_fill_manual(values = c("#d8d8f0", "#181752")), #Sal
-  scale_fill_viridis_c(option = "magma", direction = -1, guide = guide_legend(reverse = FALSE, order = 6)), #dist
-  scale_fill_manual(values = c("#efaaf2", "#f003fc", "#470d4a"), guide = guide_legend(reverse = FALSE, order = 7)), #transect
-  scale_fill_manual(values = c("grey90","#e38aa6","#ba4e70","#a13356","#8a1a3d","#54051e"), guide = guide_legend(reverse = FALSE, order = 8)), #Oil rig count
-  scale_fill_manual(values = c("#96bbe0","#0a3157"), guide = guide_legend(reverse = TRUE, order = 9)), #DAy night
-  scale_fill_fermenter(na.value = "grey50", palette = "Reds", direction = 1, guide = guide_legend(order = 10)), # proks
-  ## Nutrients
-  scale_fill_viridis(option = "plasma", guide = guide_legend(order = 11)),
-  scale_fill_viridis(option = "plasma", guide = guide_legend(order = 12)),
-  scale_fill_viridis(option = "plasma", guide = guide_legend(order = 13)),
-  scale_fill_viridis(option = "plasma", guide = guide_legend(order = 14)),
-  scale_fill_viridis(option = "plasma", guide = guide_legend(order = 15)),
-  scale_fill_viridis(option = "plasma", guide = guide_legend(order = 16)),
-  scale_fill_viridis(option = "plasma", guide = guide_legend(order = 17)),
-  scale_fill_viridis(option = "plasma", guide = guide_legend(order = 18))
-)
-```
-
-Align variables and scales
-
-```{r}
-names(scale_fill) <- names(variable_fill)
-var_levels <- names(variable_fill)
-var_levels
-```
-
-Set plot object.
-
-```{r}
-heatmap_combined_vars <- ggplot(table_supp_dendro, aes(y = stn_order)) +
-  purrr::imap(
-    variable_fill, \(x, y) {
-      list(
-        geom_tile(
-          aes(
-            x = y,
-            fill = .data[[x]]
-          ),
-          color = "black",
-          width = .95
-        ),
-        scale_fill[[y]],
-        ggnewscale::new_scale_fill()
-      )
-    }
-  ) +
-  scale_x_discrete(
-    limits = var_levels
-  ) +
-  # coord_fixed(ratio = 1) +
-  facet_grid(rows = vars(cluster_order), scales = "free", space = "free") +
-  theme_void() +
-  theme(
-    axis.text.y = element_blank(),
-    axis.text.x = element_text(
-      angle = 90,
-      hjust = 1
-    ),
-    axis.title = element_blank(),
-    strip.text = element_blank(),
-    legend.position = "left",
-    panel.border = element_rect(fill = NA, linewidth = 0.8),
-    panel.background = element_rect(colour = NA, fill = "transparent"),
-    plot.background = element_rect(colour = NA, fill = "transparent"),
-    plot.margin = margin(0, 0, 0, 0, "cm"),
-    panel.spacing = unit(0, "cm"),
-    legend.title = element_blank()
-  )
-```
-
-```{r, fig.height=25, fig.width=8}
-heatmap_combined_vars
-```
-
-### k-mean tax
-
-```{r}
-tax_color  <- c("#607080","#2f97f7","#2c5c1d","#6da65b", "grey20",
-"#de6600", #Gyrista
-"#ee429b", #dinos
-"#1abc9c", # ciliates
-"#23b521","#f5bfb0","#fea02f", "#f7d472",
-"#d7b6d7","#460e57", 
-"#572f0e","#916643","#c95e06", "#dba272", "#e6d2b8", "#b09b10",
-"#ad3d46", #Haptista
-"#5e0810", "grey30", "#db9399","#93c47d","#ca7ade")
-
-tax_simplified_list <- as.character(rev(sort(unique(asv_long_avg_wtax_clean $Supergroup_simplified))))
-tax_simplified_list
-names(tax_color) <- tax_simplified_list
-names(tax_simplified_list) <- tax_color
-```
-
-```{r, fig.height=12, fig.width=6}
-# Sum by taxonomic groups
-bykmeans_tax <- asv_long_avg_wtax_clean %>%
-  left_join(table_wstn_wdepth) %>%
-  filter(Supergroup_simplified != "Eukaryota") %>% 
-  filter(Supergroup_simplified != "TSAR-NA") %>% 
-  filter(Supergroup_simplified != "Obazoa-Metazoa") %>% 
-  group_by(STN_NISKIN, Station, Niskin, 
-           Depth, DEPTH_BIN, Supergroup_simplified, CLUSTER) |> 
-  summarise(SUM_SEQ = sum(MEAN_REPS_seq),
-            ASV_COUNT = n()) %>%
-  # Factoring and ordering
-  mutate(stn_order = factor(STN_NISKIN, levels = (stn_bykmeans)),
-         tax_order = factor(Supergroup_simplified, levels = (tax_simplified_list)),
-         cluster_order = factor(CLUSTER, levels = (CLUSTER_NUM))) %>% 
-  ggplot(aes(y = (stn_order), x = SUM_SEQ, fill = tax_order)) +
-    geom_bar(stat = "identity", position = "fill", 
-             color = "grey20", width = 0.7, linewidth = 0.3) +
-  scale_fill_manual(values = tax_color) +
-    scale_y_discrete(position = "left") +
-  facet_grid(rows = vars(cluster_order), scales = "free", space = "free") +
-  scale_x_continuous(expand = c(0,0)) +
-  theme_classic() + theme(
-    legend.position = "right",
-    legend.title = element_blank(),
-    legend.text = element_text(color = "black"),
-    strip.background = element_blank(),
-    strip.text = element_blank(),
-    axis.title = element_text(color = "black", size = 8),
-    axis.text.y = element_text(color = "black", vjust = 0.5, hjust = 0, size = 5),
-    panel.grid.major = element_line(color = "grey70", linetype = "dashed")) +
-  guides(fill = guide_legend(reverse = TRUE, ncol = 1)) +
-    labs(x = "Relative Abundance", y = "")
-bykmeans_tax
-```
-
-### k-mean asv total
-
-Total ASVs
-
-```{r, fig.height=20, fig.width=7}
-# Sum by taxonomic groups
-ASV_TOTAL <- asv_long_avg_wtax_clean %>%
-  left_join(table_wstn_wdepth) %>%
-  filter(Supergroup_simplified != "Eukaryota") %>% 
-  filter(Supergroup_simplified != "TSAR-NA") %>% 
-  filter(Supergroup_simplified != "Obazoa-Metazoa") %>% 
-  group_by(STN_NISKIN, Station, Niskin, CLUSTER) |> 
-  summarise(ASV_COUNT = n()) %>%
-  # Factoring and ordering
-  mutate(stn_order = factor(STN_NISKIN, levels = (stn_bykmeans)),
-         cluster_order = factor(CLUSTER, levels = (CLUSTER_NUM))) %>% 
-  ggplot(aes(y = stn_order, x = ASV_COUNT)) +
-    geom_bar(stat = "identity", position = "stack", 
-             color = "black", fill = "grey40", width = 0.7, linewidth = 0.3) +
-  scale_y_discrete(position = "left") +
-  scale_x_continuous(expand = c(0,0)) +
-    facet_grid(rows = vars(cluster_order), scales = "free", space = "free") +
-  theme_classic() + theme(
-    legend.position = "right",
-    legend.title = element_blank(),
-    legend.text = element_text(color = "black"),
-    strip.background = element_blank(),
-    strip.text = element_blank(),
-    axis.title = element_text(color = "black", size = 8),
-    axis.text.y = element_text(color = "black", vjust = 0.5, hjust = 0, size = 5),
-    panel.grid.major = element_line(color = "grey70", linetype = "dashed")) +
-  guides(fill = guide_legend(reverse = TRUE, ncol = 1)) +
-    labs(x = "Total ASVs", y = "")
-ASV_TOTAL
-```
-
-## Plot Dendrogram compilation
-
-```{r, fig.height=18, fig.width=9}
-heatmap_combined_vars + 
-  (bykmeans_tax + theme(axis.text.y = element_text(color = "black", size = 8, hjust = 1, vjust = 0.5))) + 
-  (ASV_TOTAL+ theme(axis.text.y = element_blank())) + 
-  plot_layout(nrow = 1, widths = c(1, 0.3, 0.3), guides = "collect")
-# ggsave("figures/heatmap-kmeans-all.svg", width = 9, height = 18, device = "svg", limitsize = FALSE)
-# ggsave("figures/heatmap-kmeans-legend.svg", width = 9, height = 30, device = "svg", limitsize = FALSE)
+```{r, fig.width=7.2, fig.height=9.2}
+figure4 <- fig4_transect + fig4_depth + fig4_bars +
+  plot_layout(widths = c(0.045, 0.045, 1), guides = "collect")
+figure4
+ggsave("figures/figure4-composition-watermass.svg", figure4, width = 7.2, height = 9.2, device = "svg")
 ```
 
 # Taxonomy
@@ -1180,23 +1241,7 @@ Richness by depth, station, and feature.
 head(table_wstn_wdepth)
 ```
 
-```{r}
-tax_color  <- c("#607080","#2f97f7","#2c5c1d","#6da65b", "grey20",
-"#de6600", #Gyrista
-"#ee429b", #dinos
-"#1abc9c", # ciliates
-"#23b521","#f5bfb0","#fea02f", "#f7d472",
-"#d7b6d7","#460e57", 
-"#572f0e","#916643","#c95e06", "#dba272", "#e6d2b8", "#b09b10",
-"#ad3d46", #Haptista
-"#5e0810", "grey30", "#db9399","#93c47d","#ca7ade")
-
-tax_simplified_list <- as.character(rev(sort(unique(asv_long_avg_wtax_clean $Supergroup_simplified))))
-tax_simplified_list
-names(tax_color) <- tax_simplified_list
-names(tax_simplified_list) <- tax_color
-# view(tax_simplified_list)
-```
+Colors for these groups (`tax_color`) are set in "Shared color palettes" near the top.
 
 Low taxonomic resolution should be at DIVISION level. Then to SUPERGROUP_CLASS level.
 
@@ -1398,7 +1443,6 @@ kmeans_tax <- asv_long_avg_wtax_clean %>%
 ```
 
 
-
 ```{r, fig.width=14, fig.height=4}
 kmeans_category + kmeans_depth + kmeans_water + kmeans_tax + plot_layout(nrow = 1, guides = "collect")
 ggsave("figures/kmeans-barplot-composition.svg", width = 14, height = 4, device = "svg", limitsize = FALSE)
@@ -1559,7 +1603,7 @@ mat_tax_df_surface <- rad_curated_5 %>% ungroup() %>%
     ggplot(aes(x = (DIST_OUTFLOW/1000), y = CLR, shape = Transect)) +
     geom_hline(yintercept = 0) +
     geom_line(aes(group = Transect)) +
-    geom_jitter(color = "black", fill = "#ee429b", size = 2) +
+    geom_jitter(color = "black", fill = major_group_color[["Radiolaria"]], size = 2) +
     scale_shape_manual(values = c(21, 22, 23)) +
     facet_grid(rows = vars(TAXA), scales = "free_x") +
     theme_classic() +
@@ -2081,231 +2125,494 @@ toptaxa_depth_clr(dinos_curated_5,  "Dinoflagellates") +
 # ggsave("figures/depth-clr-main-four.svg", width = 12, height = 8, device = "svg", limitsize = FALSE)
 ```
 
-# RDA analysis
+# Community types (k-means): what the clusters contain
 
-RDA reveals relationships among the sites and the environmental parameters. We can explore the relationship among all ASV signatures by site, and then model the effect that each environmental parameter has on it. Null H = variances across groups are equal p-value of \< 0.05 means there is a significant difference in variance among groups.
+The clusters are computed in `kmeans-community-types.qmd` and loaded near the top of this document.
 
 ```{r}
-# library(car)
-# Levene's test with one independent variable
-# leveneTest(weight ~ group, data = PlantGrowth)
-# Levene's test with multiple independent variables
-# leveneTest(len ~ supp*dose, data = ToothGrowth)
+# What is in each cluster (renumbered 1 = surface, 2 = DCM, 3 = deep)? Cross-tabulate with depth bin, water mass, and DCM position
+kmeans_k3_meta <- kmeans_membership_k3 %>%
+  left_join(meta_div, by = "STN_NISKIN")
+
+kmeans_k3_meta %>% count(CLUSTER, DEPTH_BIN) %>%
+  pivot_wider(names_from = DEPTH_BIN, values_from = n, values_fill = 0, names_sort = TRUE)
+kmeans_k3_meta %>% count(CLUSTER, WATER_MASS) %>%
+  pivot_wider(names_from = WATER_MASS, values_from = n, values_fill = 0)
+kmeans_k3_meta %>% count(CLUSTER, DCM_THRESHOLD) %>%
+  pivot_wider(names_from = DCM_THRESHOLD, values_from = n, values_fill = 0)
 ```
+
+**Interpreting the three clusters** (numbered from shallowest to deepest):
+
+* **1, Surface mixed layer**: mostly < 25 m, above the DCM, almost all "Uncharacterized Upper" water.
+* **2, DCM / upper thermocline**: mostly CSWr and GCW, i.e., the Loop Current–influenced water masses.
+* **3, Subsurface to deep**: below the DCM, 60 m to the seafloor (TACW and deep water).
+
+## Supplementary figure: clusters along the transects
+
+```{r}
+#| fig-width: 10
+#| fig-height: 4
+# Supplementary figure, panel B: each sample plotted by station (x) and depth (y)
+ggplot(kmeans_k3_meta, aes(x = STN_ORDER, y = Depth, fill = factor(CLUSTER, levels = CLUSTER_NUM))) +
+  geom_point(shape = 21, size = 3.5, color = "black") +
+  scale_y_continuous(trans = scales::transform_compose(scales::transform_log10(), scales::transform_reverse()),
+                     breaks = c(2, 10, 50, 200, 1000, 3000)) +   # log depth, surface at top
+  scale_fill_manual(values = CLUSTER_COLOR, labels = CLUSTER_LABELS) +
+  facet_grid(cols = vars(TRANSECT), scales = "free_x", space = "free_x") +
+  labs(x = "Station (shore to offshore)", y = "Depth (m, log scale)", fill = "Community type") +
+  theme_gom +
+  theme(legend.title = element_text())
+```
+
+
+# Beta diversity
+
+## Distance: Aitchison (robust CLR)
+
+We use **robust Aitchison distance**, i.e., Euclidean distance on robust-CLR (rCLR) transformed counts. This is the same transformation used for k-means and the RDA, so all community analyses use one consistent approach. It is appropriate for compositional sequence data and handles zeros without adding a pseudocount.
+
+```{r}
+# Keep only samples with complete metadata for the tests below
+beta_meta <- meta_div %>%
+  filter(STN_NISKIN %in% rownames(asv_matrix)) %>%
+  arrange(STN_NISKIN)
+
+beta_matrix <- asv_matrix[beta_meta$STN_NISKIN, ]
+aitchison_dist <- vegdist(beta_matrix, method = "robust.aitchison")
+```
+
+## PERMANOVA
+
+`adonis2(..., by = "margin")` tests each term **after accounting for all the others**, so the order of the terms does not matter. R² is the proportion of community variation each term explains on its own.
+
+```{r}
+permanova <- adonis2(aitchison_dist ~ log10(Depth) + DIST_OUTFLOW + WATER_MASS + TRANSECT,
+                     data = beta_meta, permutations = 999, by = "margin")
+permanova
+
+# One-factor PERMANOVAs: how much does each grouping explain on its own?
+single_factor <- c("DEPTH_BIN", "WATER_MASS", "CLUSTER", "TRANSECT", "DCM_THRESHOLD") %>%
+  set_names() %>%
+  map_dfr(~ {
+    out <- adonis2(as.formula(paste("aitchison_dist ~", .x)), data = beta_meta, permutations = 999)
+    tibble(R2 = out$R2[1], F = out$F[1], p = out$`Pr(>F)`[1])
+  }, .id = "Factor")
+single_factor
+```
+
+## Homogeneity of dispersion (betadisper)
+
+PERMANOVA can return a significant result simply because one group is more *spread out* than another, not because its centroid differs. `betadisper` checks this. A non-significant result means the PERMANOVA reflects real differences in composition.
+
+```{r}
+disp_depth <- betadisper(aitchison_dist, beta_meta$DEPTH_BIN)
+permutest(disp_depth, permutations = 999)
+
+disp_watermass <- betadisper(aitchison_dist, beta_meta$WATER_MASS)
+permutest(disp_watermass, permutations = 999)
+```
+
+## Environmental vectors on the ordination (envfit)
+
+This places arrows for each environmental variable on a PCA of the same data. The arrow direction shows which way a variable increases; the arrow length and r² show how strongly it correlates with the ordination.
+
+```{r}
+env_vars <- c("Depth", "DIST_OUTFLOW", "Temperature", "Salinity", "Oxygen_CTD",
+              "NO3", "NO2", "NH4", "PO4", "SIL", "DIC", "pH")
+
+# PCA on rCLR = PCA in Aitchison space
+pca_rclr <- rda(decostand(beta_matrix, method = "rclr"))
+
+fit <- envfit(pca_rclr, beta_meta %>% select(all_of(env_vars)),
+              permutations = 999, na.rm = TRUE)
+fit
+
+# Tidy for ggplot
+pca_sites <- scores(pca_rclr, display = "sites", choices = 1:2) %>%
+  as_tibble(rownames = "STN_NISKIN") %>%
+  left_join(beta_meta, by = "STN_NISKIN")
+
+arrows_df <- scores(fit, display = "vectors") %>%
+  as_tibble(rownames = "VARIABLE") %>%
+  mutate(p = fit$vectors$pvals) %>%
+  filter(p < 0.05) %>%
+  # stretch arrows to fit the plot
+  mutate(across(c(PC1, PC2), ~ .x * ordiArrowMul(fit)))
+
+ggplot(pca_sites, aes(PC1, PC2)) +
+  geom_point(aes(fill = DEPTH_BIN), shape = 21, size = 3, color = "black") +
+  geom_segment(data = arrows_df, aes(x = 0, y = 0, xend = PC1, yend = PC2),
+               arrow = arrow(length = unit(0.2, "cm"))) +
+  geom_text_repel(data = arrows_df, aes(label = VARIABLE), size = 3.5) +
+  scale_fill_viridis_d(option = "mako", end = 0.9, direction = -1) +
+  theme_gom
+```
+
+# RDA analysis
+
+Redundancy analysis (RDA) asks how much of the variation in protist community composition is explained by the measured environmental variables, and which variables matter once the others are accounted for.
+
+**Revised approach (Dec 2026).** The submitted RDA (one full model with all variables, sequential tests, run on HPRC) is archived in `ARCHIVE-hprc-rda.R`. The revised approach below:
+
+1. Uses only continuous, measured variables. Water mass and depth layer are tested with PERMANOVA instead, and the DCM is used to split samples.
+2. Removes collinear variables (VIF > 10).
+3. Selects variables by forward selection on adjusted R² (`ordiR2step`; Blanchet et al. 2008).
+4. Tests each selected variable by a marginal permutation test (`by = "margin"`), so results do not depend on variable order.
+5. Reports adjusted R², a triplot and a variance partitioning.
+
+## Save objects used elsewhere
 
 ```{r}
 set.seed(1234)
-head(table_wstn_wdepth)
-# head(table_wfeature)
-head(table_supp)
+save(table_supp, table_wstn_wdepth, asv_long_avg_wtax_clean, file = "RDA_Robjects_12152026.RData")
 ```
 
-## All
+## Prepare response and explanatory variables
 
-Isolate categorical vs. numeric metadata. For numeric data, create a normalized scale.
+**Community data:** replicate-averaged ASV counts (`asv_long_avg_wtax_clean`, ≥ 50 sequences), robust CLR-transformed (`rclr`), which handles zeros without a pseudocount.
 
-```{r}
-head(table_wstn_wdepth)
-head(table_supp)
-```
+**Environmental data:** depth and distance to the outflow are log10-transformed, then all variables are standardised (mean 0, SD 1). TA is in µmol/kg (converted in `GoM-2023-amplicons.qmd`), so DIC:TA can be used. Samples missing any variable are dropped (14 bottles have no carbonate data, so n = 76).
 
 ```{r}
-# Make categorical data table from metadata (Table 1)
-categorical <- table_wstn_wdepth %>% 
-  select(STN_NISKIN, CLUSTER, WATER_MASS, STN_ORDER, TRANSECT, OilRig_Count, DAY_NIGHT, HR_OF_DAY, ends_with("_THRESHOLD")) %>% distinct() %>% 
-  arrange(STN_NISKIN)
+#| label: rda-prep
+# Check TA units before computing DIC:TA (should be ~2,300-2,600 umol/kg)
+stopifnot(max(table_supp$TA, na.rm = TRUE) > 1)
 
-# Generate a matrix of numerical data from metadata
-metadata_for_rda_0 <- table_supp %>% 
-  # Ratios for consideration
-  mutate(SIL_NO3 = (SIL/NO3)) %>% 
-  mutate(T_S = (Temperature/Salinity)) %>% 
-  select(STN_NISKIN, Depth, DIST_OUTFLOW, DIC, NH4, NO2, NO3, Oxygen_CTD, PO4, SIL, Salinity, TA, Temperature, pH, SIL_NO3, T_S) %>% distinct() %>% 
-  mutate_if(is.numeric, list(~na_if(., Inf))) %>% 
-  arrange(STN_NISKIN) %>% 
+# One row per sample, with DIC:TA added
+rda_meta_all <- table_supp %>%
+  ungroup() %>%
+  mutate(DIC_TA = DIC / TA) %>%
+  distinct(STN_NISKIN, .keep_all = TRUE)
+
+# Sample x ASV matrix of replicate-averaged counts
+asv_matrix <- asv_long_avg_wtax_clean %>%
+  ungroup() %>%
+  select(FeatureID, STN_NISKIN, MEAN_REPS_seq) %>%
+  pivot_wider(names_from = FeatureID, values_from = MEAN_REPS_seq, values_fill = 0) %>%
+  arrange(STN_NISKIN) %>%
   column_to_rownames(var = "STN_NISKIN") %>%
-  as.matrix
-```
-
-Normalize matrix of numeric metadata then re-combine with categorical metadata.
-
-```{r}
-# Normalize
-standarize_metadata <- decostand(metadata_for_rda_0, MARGIN = 2, method = "standardize")
-
-# Combine normalized metadata with categorical data
-metadata_normalized <- categorical %>% 
-  right_join(as.data.frame(standarize_metadata) %>% rownames_to_column(var = "STN_NISKIN")) %>%
-  arrange(STN_NISKIN) %>% 
-  column_to_rownames(var = "STN_NISKIN")
-head(metadata_normalized)
-
-# Output from here should be the same rownames for ASV table below.
-rownames(metadata_normalized) 
-```
-
-Generate a matrix from ASV counts
-
-```{r}
-# head(asv_long_avg_wtax_clean)
-asv_wide_avg_reps_matrix <- asv_long_avg_wtax_clean %>% 
-  ungroup() %>%  
-  select(FeatureID, STN_NISKIN, MEAN_REPS_seq) %>% 
-  pivot_wider(names_from = FeatureID, values_from = MEAN_REPS_seq, values_fn = mean, values_fill = 0) %>% 
-  arrange(STN_NISKIN) %>% 
-  column_to_rownames(var = "STN_NISKIN") %>% 
   as.matrix()
 
-rownames(asv_wide_avg_reps_matrix)
+rda_vars <- c("Depth", "DIST_OUTFLOW", "Temperature", "Salinity", "Oxygen_CTD",
+              "NO3", "NO2", "NH4", "PO4", "SIL", "DIC", "pH", "DIC_TA")
+
+# Samples with no missing values in the explanatory variables
+rda_meta <- rda_meta_all %>%
+  filter(STN_NISKIN %in% rownames(asv_matrix)) %>%
+  select(STN_NISKIN, all_of(rda_vars)) %>%
+  drop_na() %>%
+  arrange(STN_NISKIN)
+
+cat(nrow(rda_meta), "of", nrow(asv_matrix), "samples have complete metadata\n")
+
+# Explanatory variables: log-transform depth and distance, then standardise
+rda_env <- rda_meta %>%
+  mutate(Depth = log10(Depth),
+         DIST_OUTFLOW = log10(DIST_OUTFLOW)) %>%
+  column_to_rownames("STN_NISKIN") %>%
+  decostand(method = "standardize")
+
+# Response: rCLR-transformed community
+rda_comm <- decostand(asv_matrix[rownames(rda_env), ], method = "rclr")
 ```
+
+**Variables not used as predictors:** T:S and Si:N ratios are almost fully determined by their parts (collinear). Threshold factors (above/below DCM, MLD, etc.) are derived from depth and are used to *split* the data rather than as predictors.
+
+## Step 1: collinearity (VIF)
 
 ```{r}
-clr_asv_matrix <- data.frame(compositions::clr(asv_wide_avg_reps_matrix))
+#| label: vif
+# Iteratively drop the variable with the highest VIF until all are < 10
+vif_drop <- function(comm, env, threshold = 10) {
+  repeat {
+    v <- vif.cca(rda(comm ~ ., data = env))
+    if (max(v) < threshold) return(list(env = env, vif = v))
+    message("Dropping ", names(which.max(v)), " (VIF = ", round(max(v), 1), ")")
+    env <- env %>% select(-all_of(names(which.max(v))))
+  }
+}
 
-# Confirm that all 
-
-asv_list <- colnames(asv_wide_avg_reps_matrix)
-# asv_list
-meta_list <- rownames(metadata_normalized)
-clr_list <- rownames(clr_asv_matrix)
-setdiff(meta_list, clr_list)
+vif_out <- vif_drop(rda_comm, rda_env)
+round(vif_out$vif, 1)
+rda_env_ok <- vif_out$env
 ```
 
-Run RDA analysis
-```{r}
-# surf_table <- table_supp %>% 
-#   filter(grepl("Above",DCM_THRESHOLD)) %>% 
-#   ungroup()
-# surf_subset <- as.character(unique(surf_table$STN_NISKIN))
-# surf_subset
-```
+## Step 2: forward selection
 
-```{r}
-# | eval: false
-# rda_all_gom <- vegan::rda(clr_asv_matrix ~ ., data = metadata_normalized, na.action = na.exclude)
-# rda_all_gom
-# ?rda
-```
+`ordiR2step` adds variables one at a time, keeping one only if it is significant **and** does not push adjusted R² above that of the full model (Blanchet et al. 2008). This avoids over-fitting.
 
 ```{r}
-# | eval: false
-# adj_rda_out <- RsquareAdj(rda_all_gom)$adj.r.squared
-# # RsquareAdj(rda_all_gom)
-# adj_rda_out
-# anova_out <- anova.cca(rda_all_gom, step = 100, by = "term")
-# ?anova.cca()
+#| label: ordistep
+rda_null <- rda(rda_comm ~ 1, data = rda_env_ok)
+rda_full <- rda(rda_comm ~ ., data = rda_env_ok)
+
+rda_selected <- ordiR2step(rda_null, scope = formula(rda_full),
+                           R2scope = TRUE, permutations = 999, trace = FALSE)
+rda_selected$anova
 ```
 
-Large f-ratio means there is a lot of between group variance compared to within-group variance (independent variables have a greater influence on depdendent variables) Smaller f-ratios indicate the groups are similar to one another. So differences in groups cannot be differentiated from "random" Variance indicates the overall spread of data
-
-## RDA function
-
-First create a function for running RDA analysis.
+## Step 3: test the final model
 
 ```{r}
-asv_list <- colnames(asv_wide_avg_reps_matrix)
-# asv_list
-meta_list <- rownames(metadata_normalized)
-clr_list <- rownames(clr_asv_matrix)
-save(table_supp, table_wstn_wdepth, metadata_normalized, asv_long_avg_wtax_clean, file = "RDA_Robjects_07012026.RData")
+#| label: rda-tests
+# Whole model
+anova(rda_selected, permutations = 999)
+
+# Each selected variable, given all others (order does not matter)
+rda_margin <- anova(rda_selected, by = "margin", permutations = 999)
+rda_margin
+
+# Which RDA axes are significant
+anova(rda_selected, by = "axis", permutations = 999)
+
+# Effect size
+RsquareAdj(rda_selected)
 ```
+
+## RDA triplot
+
+Scaling 2 (the default) is used, so the angles between arrows reflect correlations among the variables.
 
 ```{r}
-head(metadata_normalized)
+#| label: triplot
+#| fig-width: 7
+#| fig-height: 6
+# Plot theme for this section
+theme_gom <- theme_classic() +
+  theme(axis.text = element_text(color = "black", size = 10),
+        panel.border = element_rect(fill = NA, color = "black"),
+        panel.grid.major = element_line(color = "grey90", linetype = "dotdash"),
+        legend.title = element_blank())
+
+site_scores <- scores(rda_selected, display = "sites", choices = 1:2, scaling = 2) %>%
+  as_tibble(rownames = "STN_NISKIN") %>%
+  left_join(rda_meta_all %>% select(STN_NISKIN, DEPTH_BIN, CLUSTER, TRANSECT), by = "STN_NISKIN") %>%
+  mutate(DEPTH_BIN = factor(DEPTH_BIN, levels = depth_bin))
+
+arrow_scores <- scores(rda_selected, display = "bp", choices = 1:2, scaling = 2) %>%
+  as_tibble(rownames = "VARIABLE") %>%
+  mutate(across(c(RDA1, RDA2), ~ .x * ordiArrowMul(rda_selected, display = "sites")))
+
+# Percent variance on each axis (out of total) for axis labels
+eig_pct <- round(100 * rda_selected$CCA$eig / rda_selected$tot.chi, 1)
+
+ggplot(site_scores, aes(RDA1, RDA2)) +
+  geom_hline(yintercept = 0, color = "grey70") +
+  geom_vline(xintercept = 0, color = "grey70") +
+  geom_point(aes(fill = DEPTH_BIN), shape = 21, size = 3, color = "black") +
+  geom_segment(data = arrow_scores, aes(x = 0, y = 0, xend = RDA1, yend = RDA2),
+               arrow = arrow(length = unit(0.2, "cm")), color = "#b54136") +
+  geom_text_repel(data = arrow_scores, aes(label = VARIABLE), color = "#b54136", size = 3.5) +
+  scale_fill_viridis_d(option = "mako", end = 0.9, direction = -1) +
+  labs(x = paste0("RDA1 (", eig_pct[1], "%)"), y = paste0("RDA2 (", eig_pct[2], "%)")) +
+  theme_gom
 ```
 
+## Variance partitioning
 
+This tests the riverine-influence claim directly. The explained variation is split into three groups of variables, and we ask how much each explains **uniquely**:
+
+* **Physical / depth**: depth, temperature, oxygen
+* **Nutrients & carbonate**: NO3, NO2, NH4, PO4, SIL, DIC, pH
+* **Riverine / coastal**: distance from the Mississippi outflow, salinity
 
 ```{r}
-# all_samples <- table_supp %>% ungroup()
-# all_samples_list <- as.character(unique(table_supp$STN_NISKIN))
-# asvs_all_samples <- asv_long_avg_wtax_clean %>%
-#   filter(STN_NISKIN %in% all_samples_list) %>% ungroup()
-# 
-# all_rda <- run_rda(all_samples, asvs_all_samples,
-#                    "All samples", features = "include")
+#| label: varpart
+#| fig-width: 6
+#| fig-height: 5
+physical  <- rda_env %>% select(any_of(c("Depth", "Temperature", "Oxygen_CTD")))
+nutrients <- rda_env %>% select(any_of(c("NO3", "NO2", "NH4", "PO4", "SIL", "DIC", "pH", "DIC_TA")))
+riverine  <- rda_env %>% select(any_of(c("DIST_OUTFLOW", "Salinity")))
 
-# surf_table <- table_supp %>% 
-#   filter(grepl("Above",DCM_THRESHOLD)) %>% 
-#   ungroup()
-# surf_subset <- as.character(unique(surf_table$STN_NISKIN))
-# surf_asv <- asv_long_avg_wtax_clean %>%
-#   filter(STN_NISKIN %in% surf_subset) %>% ungroup()
-# above_dcm_rda <- run_rda(surf_table, surf_asv, "Above DCM", features = "exclude")
+vp <- varpart(rda_comm, physical, nutrients, riverine)
+vp
+plot(vp, Xnames = c("Physical / depth", "Nutrients", "Riverine / coastal"),
+     bg = c("#18545e", "#c49235", "#b54136"), alpha = 80, digits = 2)
+
+# Test the unique fraction of the riverine group (controls for the other two)
+anova(rda(rda_comm ~ DIST_OUTFLOW + Salinity +
+            Condition(Depth + Temperature + Oxygen_CTD + NO3 + NO2 + NH4 + PO4 + SIL + DIC + pH + DIC_TA),
+          data = rda_env), permutations = 999)
 ```
 
+## Revised Table 2: RDA for all samples, by depth layer and by taxonomic group
 
-## RDA compile from HPRC
+The submitted Table 2 came from an HPRC run, now archived in `ARCHIVE-hprc-rda.R`. The revised Table 2 is built here with the same three steps as above (collinearity screen, forward selection, marginal tests), wrapped in a function so every row of the table is made the same way.
 
-`fxn-runRDA_1000_HPRC.R` `RDA_Robjects_06132026.RData`
+**What changes from the submitted Table 2**
+
+* **Variables enter by forward selection**, not as one full model tested sequentially. The p-values are marginal (each variable tested after all the others), so they no longer depend on the order the variables were listed.
+* **Only continuous, measured variables are candidates.** Categorical labels (water mass, above/below thresholds, day/night, oil-rig count) are left out of the RDA. Water mass and depth layer are tested directly with PERMANOVA in the beta-diversity section, and the depth layers are handled by splitting the samples (above vs. below the DCM).
+* **TA is in µmol/kg**, so DIC:TA is now a meaningful candidate variable.
+* **The "Above O2 / Below O2" rows are dropped.** In the archived script those subsets were filtered on `DCM_THRESHOLD`, not on the oxygen minimum, so they were copies of the DCM rows. The DCM split is kept.
+
+### Taxonomic groups
+
+The groups match the submitted Table 2. PR2 v5 places dinoflagellates, radiolaria, ciliates, Gyrista and Bigyra at the *Subdivision* level within TSAR, and Syndiniales at the *Class* level. Dinoflagellate ASVs with no Class assigned (92) are counted with "Dinoflagellates (no Syndiniales)", as in the figures.
 
 ```{r}
-# # install.packages("gt")
-# library(gt)
+#| label: taxon-groups
+tax_lookup <- asv_long_avg_wtax_clean %>%
+  ungroup() %>%
+  distinct(FeatureID, Supergroup, Subdivision, Class) %>%
+  filter(FeatureID %in% colnames(asv_matrix))
+
+taxon_groups <- list(
+  "All protists"                 = tax_lookup$FeatureID,
+  "Dinoflagellates (no Syndiniales)" = tax_lookup %>% filter(Subdivision == "Dinoflagellata", is.na(Class) | Class != "Syndiniales") %>% pull(FeatureID),
+  "Syndiniales"                  = tax_lookup %>% filter(Class == "Syndiniales") %>% pull(FeatureID),
+  "Radiolaria"                   = tax_lookup %>% filter(Subdivision == "Radiolaria") %>% pull(FeatureID),
+  "Ciliates"                     = tax_lookup %>% filter(Subdivision == "Ciliophora") %>% pull(FeatureID),
+  "Gyrista"                      = tax_lookup %>% filter(Subdivision == "Gyrista") %>% pull(FeatureID),
+  "Bigyra"                       = tax_lookup %>% filter(Subdivision == "Bigyra") %>% pull(FeatureID),
+  "Haptista"                     = tax_lookup %>% filter(Supergroup == "Haptista") %>% pull(FeatureID)
+)
+
+# Number of ASVs in each group (after the >= 50 sequence filter)
+enframe(map_int(taxon_groups, length), name = "Group", value = "ASVs")
 ```
+
+### The RDA function
+
+`run_rda_v2()` takes a set of samples and a set of ASVs and returns one tidy row per selected variable. Samples where the group has no sequences are dropped before the rCLR transform.
+
+* **Reproducible:** the random seed is set inside the function, so each model gives the same result no matter which models run before it.
+* **9,999 permutations** are used for selection and tests. To keep this fast, the rCLR community matrix is replaced by its sample scores (singular value decomposition, all axes kept). RDA statistics depend only on the distances between samples, which the scores preserve exactly, so R², F and p are the same as with the full ASV matrix.
 
 ```{r}
-load("output-tables/df_rda_output_06162026.RData", verbose = TRUE)
+#| label: rda-function
+run_rda_v2 <- function(sample_ids, asv_ids, group, layer, perms = 9999, seed = 1234) {
+  env <- rda_env[intersect(rownames(rda_env), sample_ids), , drop = FALSE]
+  comm_raw <- asv_matrix[rownames(env), asv_ids, drop = FALSE]
+  comm_raw <- comm_raw[rowSums(comm_raw) > 0, colSums(comm_raw) > 0, drop = FALSE]
+  env <- env[rownames(comm_raw), , drop = FALSE]
+  comm_rclr <- decostand(comm_raw, method = "rclr")
+
+  # Same information in fewer columns: sample scores on every axis with non-zero variance
+  comm_svd <- svd(scale(comm_rclr, scale = FALSE), nv = 0)
+  axes <- comm_svd$d > max(comm_svd$d) * 1e-10
+  comm <- sweep(comm_svd$u[, axes, drop = FALSE], 2, comm_svd$d[axes], "*")
+  rownames(comm) <- rownames(env)
+
+  set.seed(seed)   # inside the function, so results do not depend on run order
+
+  # Step 1: drop collinear variables (VIF > 10)
+  env_ok <- vif_drop(comm, env)$env
+  # Step 2: forward selection, stopping at the full model's adjusted R2
+  sel <- ordiR2step(rda(comm ~ 1, data = env_ok),
+                    scope = formula(rda(comm ~ ., data = env_ok)),
+                    R2scope = TRUE, permutations = perms, trace = FALSE)
+
+  base <- tibble(Group = group, Layer = layer,
+                 n_samples = nrow(comm_raw), n_ASVs = ncol(comm_raw))
+  if (is.null(sel$CCA)) {
+    return(base %>% mutate(Adj_R2 = 0, Model_p = NA_real_,
+                           Variable = NA_character_, p = NA_real_))
+  }
+  # Step 3: whole-model test and marginal test of each selected variable
+  model_p <- anova(sel, permutations = perms)$`Pr(>F)`[1]
+  anova(sel, by = "margin", permutations = perms) %>%
+    as.data.frame() %>%
+    rownames_to_column("Variable") %>%
+    filter(Variable != "Residual") %>%
+    transmute(Variable, p = `Pr(>F)`) %>%
+    cross_join(base %>% mutate(Adj_R2 = RsquareAdj(sel)$adj.r.squared, Model_p = model_p), .)
+}
 ```
+
+### Run every group × depth layer
 
 ```{r}
-head(df_rda_results)
+#| label: rda-table2-run
+above_dcm <- rda_meta_all %>% filter(grepl("Above", DCM_THRESHOLD)) %>% pull(STN_NISKIN)
+below_dcm <- rda_meta_all %>% filter(!grepl("Above", DCM_THRESHOLD)) %>% pull(STN_NISKIN)
+
+layers <- list("All samples" = rownames(rda_env),
+               "Above DCM"   = above_dcm,
+               "Below DCM"   = below_dcm)
+
+# Every combination of taxonomic group and depth layer (8 x 3 = 24 RDAs)
+rda_table2_long <- expand_grid(Group = names(taxon_groups), Layer = names(layers)) %>%
+  pmap_dfr(function(Group, Layer) {
+    run_rda_v2(sample_ids = layers[[Layer]], asv_ids = taxon_groups[[Group]],
+               group = Group, layer = Layer)
+  })
+
+save(rda_table2_long, file = "output-tables/rda_table2_revised_12162026.RData")
 ```
+
+### Format Table 2
+
+Rows are group × layer. Each environmental variable gets a column holding its marginal p-value; a blank cell means the variable was not selected for that model. Shading follows the submitted Table 2 (darker = smaller p).
+
+**Selections that depend on the random seed:** all 24 models were re-run with five other seeds (1 to 5) at 9,999 permutations. In 22 the selected variables never changed. In the other two, silicate is borderline and is selected with some seeds but not others: **Bigyra, above DCM** (adjusted R² 0.24 with silicate, 0.18 without) and **Haptista, all samples** (0.37 with, 0.35 without). Silicate should not be interpreted in those two rows.
 
 ```{r}
-rda_summary_table <- gt(df_rda_results %>% 
-     select(-FORMULA, -Residual, `Input data` = TEST,
-            `Percent constrained` = PERC_CONSTRAINED,
-            `Adjusted R-squared` = ADJ_R_SQUARED,
-            `MLD` = MLD_THRESHOLD, `DCM` = DCM_THRESHOLD, 
-            `Salinity maximum` = SAL_THRESHOLD, 
-            `Oxygen minimum depth` = O2_THRESHOLD, 
-            `Depth (m)` = Depth, 
-            `Distance to shore` = DIST_OUTFLOW,
-            `Water mass` = WATER_MASS, `Oil Rigs` = OilRig_Count, `Time of day` = DAY_NIGHT, `Dissolved oxygen` = Oxygen_CTD, `DIC:TA` = DIC_TA, Temperature, `Temp:salinity` = T_S, `Silicate:nitrate` = SIL_NO3, NH4, NO2, NO3, PO4, pH)) %>% 
-            # `Day vs. night` = DAY_NIGHT,
-            # `Number of oil rigs` = OilRig_Count)) %>% 
-  data_color(columns = -c(`Input data`, `Percent constrained`, `Adjusted R-squared`),
-             palette = "Reds", apply_to = c("fill"),
-             na_color = "grey30",
-             fn = scales::col_bin(
-      palette = c("transparent", "#730303", "#d62d2d", "#bd6666", "transparent" ,"transparent"),
-      bins = c(0, 0.001, 0.01, 0.05, 0.1, 1),
-      na.color = "grey20"
-    ))
-rda_summary_table
+#| label: rda-table2-gt
+var_labels <- c(DIST_OUTFLOW = "Distance to outflow", Depth = "Depth",
+                Temperature = "Temperature", Salinity = "Salinity",
+                Oxygen_CTD = "Dissolved oxygen", NO3 = "NO3", NO2 = "NO2",
+                NH4 = "NH4", PO4 = "PO4", SIL = "Silicate",
+                DIC = "DIC", pH = "pH", DIC_TA = "DIC:TA")
+
+rda_table2_wide <- rda_table2_long %>%
+  mutate(Variable = var_labels[Variable],
+         Group = factor(Group, levels = names(taxon_groups)),
+         Layer = factor(Layer, levels = names(layers))) %>%
+  pivot_wider(names_from = Variable, values_from = p) %>%
+  select(-any_of("NA")) %>%
+  arrange(Group, Layer)
+
+# Keep the variable columns in a fixed order (only those selected at least once)
+var_cols <- intersect(var_labels, names(rda_table2_wide))
+
+rda_table2_gt <- rda_table2_wide %>%
+  select(Group, Layer, n_samples, n_ASVs, Adj_R2, Model_p, all_of(var_cols)) %>%
+  gt(groupname_col = "Group", rowname_col = "Layer") %>%
+  cols_label(n_samples = "Samples", n_ASVs = "ASVs",
+             Adj_R2 = "Adjusted R²", Model_p = "Model p") %>%
+  fmt_number(columns = Adj_R2, decimals = 2) %>%
+  fmt_number(columns = c(Model_p, all_of(var_cols)), decimals = 4) %>%
+  sub_missing(columns = everything(), missing_text = "") %>%
+  data_color(columns = all_of(var_cols), apply_to = "fill",
+             fn = scales::col_bin(palette = c("#730303", "#d62d2d", "#e8a0a0", "transparent"),
+                                  bins = c(0, 0.001, 0.01, 0.05, 1),
+                                  na.color = "transparent")) %>%
+  tab_spanner(label = "Marginal p-value of selected variables", columns = all_of(var_cols)) %>%
+  tab_source_note("Variables were screened for collinearity (VIF > 10 removed), chosen by forward selection (ordiR2step) and tested by marginal permutation tests (9,999 permutations). Community data are robust CLR-transformed ASV counts. Blank = not selected.")
+
+rda_table2_gt
+
+gtsave(rda_table2_gt, filename = "output-tables/RDA-gt-table-revised.html")
+gtsave(rda_table2_gt, filename = "output-tables/RDA-gt-table-revised.docx")
 ```
 
-```{r}
-gtsave(rda_summary_table, filename = "output-tables/RDA-gt-table.html")
-gtsave(rda_summary_table, filename = "output-tables/RDA-gt-table.docx")
-```
+# Indicator species analysis
 
-# Indicator Species
+**Revised Dec 2026.** All indicator species code is in this section: the two tests (k-means clusters and water masses), the multiple-testing correction, the counts, the supplementary table and the figure.
 
-## indicspecies
+**What is tested.** For each ASV, `multipatt()` (R package `indicspecies`) asks whether its sequences are concentrated in one group of samples. The statistic is the indicator value (`func = "IndVal"`; the function reports its square root). It combines two things: how much of the ASV's total abundance falls in the group, and how many of the group's samples contain the ASV. It ranges from 0 to 1, where 1 means the ASV is found in every sample of the group and nowhere else. The test is run twice, once with the three k-means clusters and once with the water masses.
 
-https://cran.r-project.org/web/packages/indicspecies/vignettes/IndicatorSpeciesAnalysis.html
+**Single groups only.** With `duleg = TRUE`, each ASV is assigned to the one group where its indicator value is highest. Combinations of groups are not tested.
 
-```{r}
-# install.packages("indicspecies")
-# library(indicspecies)
-```
+**Significance.** Each run uses 9,999 permutations and the same seed (`set.seed(1234)`), so the results are the same every time. Because thousands of ASVs are tested, p-values are adjusted with the Benjamini-Hochberg method, separately for each run and across every ASV tested in it. An ASV counts as an indicator when its adjusted p-value is 0.05 or lower.
 
-multipatt is the name of the command from the indicspecies package. The mulitpatt command results in lists of species that are associated with a particular group of samples. If your group has more than 2 categories, multipatt will also identify species that are statistically more abundant in combinations of categories.
+**Two cautions:**
 
-The parameters for multipatt are as follows:
+* TACWn has only 3 samples, so its indicators rest on very little data.
+* Here, "indicator" means an ASV that is statistically associated with a group of samples in this data set. It does not mean the ASV is an indicator of the state or health of the ecosystem.
 
-the community abundance matrix:"abund" the vector that contains your sample grouping information: "time" the function that multipatt is using to identify indicator species: func = "r.g" the number of permutations used in the statistical test: control = how(nperm=9999)
+Package documentation: https://cran.r-project.org/web/packages/indicspecies/vignettes/IndicatorSpeciesAnalysis.html and https://cran.r-universe.dev/indicspecies/doc/manual.html
 
-https://cran.r-universe.dev/indicspecies/doc/manual.html
+## Prepare the input table
 
 ```{r}
 # list_top
 range(table_supp$Oxygen_CTD)
 ```
 
-Isolate the top taxa noted before performing Indicator Species analysis.
+One row per sample and one column per ASV (replicate-averaged counts). ASVs whose taxonomic group (`Supergroup_simplified`) contains `_X`, meaning they were only classified to a broader level, are left out.
 
 ```{r}
 # | eval: false
@@ -2345,60 +2652,102 @@ indic_input <- asv_long_avg_wtax_clean %>%
   pivot_wider(names_from = FeatureID, names_prefix = "ASV_", values_from = MEAN_REPS_seq, values_fill = 0)
 ```
 
-"Indval" two species are not strongly correlated and their frequency in the data set is larger than the frequency of sites belonging to the site group, the joint occurrence of the two species has higher positive predictive value for the site group than the two species taken independently
-
-‘d’ of species as the product of the relative frequency and relative average abundance in clusters.
-
-## Fxn summary of indicator species
-
-```{r}
-# INV$sign[1]
-summary_fxn_indic_spp <- function(clust, abun, param){
-  df_inv <- multipatt(abun, clust, 
-                      func = "IndVal", 
-                      duleg = TRUE, 
-                      control = how(nperm = 99))
-  #
-  prelim <- (as.data.frame(df_inv$sign))
-  max_index <- max(prelim$index)
-  summary_inv_df <- (as.data.frame(df_inv$sign)) %>% 
-      rownames_to_column(var = "FeatureID") %>% 
-    pivot_longer(cols = starts_with("s."), names_to = "Indicative_of", values_to = "P_A") %>% 
-    filter(P_A == 1) %>% 
-    filter(p.value <= 0.05) %>% 
-    mutate(indic_index = (index/max_index),
-           FeatureID = str_remove_all(FeatureID, "ASV_")) %>% 
-    select(Indicative_of, FeatureID, indic_index, p.value, stat) %>% 
-    add_column(PARAM_INDV = param)
-}
-# ?multipatt()
-```
-
-`summary_fxn_indic_spp(clust, abun, param)`
-
 ```{r}
 abun <- indic_input %>% 
   select(STN_NISKIN, starts_with("ASV_")) %>% 
   column_to_rownames(var = "STN_NISKIN")
-```
 
-All depths and stations
-
-```{r}
-cluster_indic_bin <- summary_fxn_indic_spp((indic_input$CLUSTER), abun, "Cluster")
-# cluster_indic_bin
-
-watermass_indic_bin <- summary_fxn_indic_spp((indic_input$WATER_MASS), abun, "Water mass")
-# watermass_indic_bin
-```
-
-
-```{r}
+# Taxonomy of each ASV, joined to the results below
 tax_annot <- asv_long_avg_wtax_clean %>% 
   select(FeatureID, Supergroup_simplified, SUPERGROUP_CLASS, Taxon) %>% distinct()
+
+# Samples per group
+count(indic_input, CLUSTER)
+count(indic_input, WATER_MASS)
 ```
 
-## Cluster-specific indicator results
+The test includes `r format(ncol(abun), big.mark = ",")` ASVs in `r nrow(abun)` samples.
+
+## Run the tests and correct for multiple testing
+
+`summary_fxn_indic_spp(clust, abun, param)` returns one row for every ASV tested, significant or not. The correction is applied here, before any filtering on p-values. The statistic is IndVal unless `func` says otherwise; `func` is only changed in the IndVal.g comparison at the end of this section.
+
+```{r}
+indic_alpha <- 0.05
+
+summary_fxn_indic_spp <- function(clust, abun, param, func = "IndVal"){
+  set.seed(1234)   # right before each run, so the indicator list is the same every time
+  df_inv <- multipatt(abun, clust, 
+                      func = func, 
+                      duleg = TRUE,   # single groups only
+                      control = how(nperm = 9999))
+  #
+  as.data.frame(df_inv$sign) %>% 
+    rownames_to_column(var = "FeatureID") %>% 
+    # Benjamini-Hochberg across all ASVs in this run (p.adjust skips any NA p-values)
+    mutate(p_adj = p.adjust(p.value, method = "BH")) %>% 
+    pivot_longer(cols = starts_with("s."), names_to = "Indicative_of", values_to = "P_A") %>% 
+    filter(P_A == 1) %>%   # the group each ASV was assigned to
+    mutate(FeatureID = str_remove(FeatureID, "^ASV_")) %>% 
+    select(Indicative_of, FeatureID, stat, p.value, p_adj) %>% 
+    add_column(PARAM_INDV = param)
+}
+```
+
+```{r}
+cluster_indic_all <- summary_fxn_indic_spp((indic_input$CLUSTER), abun, "Cluster")
+watermass_indic_all <- summary_fxn_indic_spp((indic_input$WATER_MASS), abun, "Water mass")
+
+# Every ASV appears once per run
+stopifnot(nrow(cluster_indic_all) == ncol(abun), nrow(watermass_indic_all) == ncol(abun))
+
+# Indicator ASVs after the correction, used for the table and figure below
+cluster_indic_bin <- cluster_indic_all %>% filter(p_adj <= indic_alpha)
+watermass_indic_bin <- watermass_indic_all %>% filter(p_adj <= indic_alpha)
+```
+
+After the correction there are `r format(nrow(cluster_indic_bin), big.mark = ",")` cluster indicators and `r format(nrow(watermass_indic_bin), big.mark = ",")` water mass indicators. Number of ASVs per group with p <= 0.05, before (raw p) and after (adjusted p) the correction:
+
+```{r}
+bind_rows(cluster_indic_all, watermass_indic_all) %>%
+  group_by(PARAM_INDV, Indicative_of) %>%
+  summarise(ASVs_raw_p = sum(p.value <= indic_alpha, na.rm = TRUE),
+            ASVs_adjusted_p = sum(p_adj <= indic_alpha, na.rm = TRUE),
+            .groups = "drop")
+```
+
+## Main taxonomic groups among the indicators
+
+The three groups with the most indicator ASVs in each cluster and water mass (ties are all shown):
+
+```{r}
+bind_rows(cluster_indic_bin, watermass_indic_bin) %>%
+  left_join(tax_annot, by = "FeatureID") %>%
+  count(PARAM_INDV, Indicative_of, Supergroup_simplified, name = "Indicator_ASVs") %>%
+  group_by(PARAM_INDV, Indicative_of) %>%
+  mutate(Percent = round(100 * Indicator_ASVs / sum(Indicator_ASVs), 1)) %>%
+  slice_max(Indicator_ASVs, n = 3) %>%
+  ungroup() %>%
+  print(n = Inf)
+```
+
+## Supplementary table of indicator ASVs
+
+All significant ASVs, with both p-values. An ASV can appear twice, once for each run.
+
+```{r}
+supp_table_indic <- bind_rows(cluster_indic_bin, watermass_indic_bin) %>%
+  left_join(tax_annot, by = "FeatureID") %>%
+  mutate(Group = str_remove(Indicative_of, "^s\\.")) %>%
+  arrange(PARAM_INDV, Group, p_adj, desc(stat)) %>%
+  select(ASV_ID = FeatureID, Taxonomic_group = Supergroup_simplified, Taxonomy = Taxon,
+         Run = PARAM_INDV, Group, IndVal_statistic = stat, 
+         Raw_p = p.value, Adjusted_p_BH = p_adj)
+
+write.csv(supp_table_indic, file = "output-tables/supp-table-indicator-species.csv", row.names = FALSE)
+```
+
+## Figure: cluster indicators
 
 ```{r}
 # head(cluster_indic_bin)
@@ -2415,7 +2764,7 @@ indicator_barplot_cluster <- cluster_indic_bin %>%
   scale_fill_manual(values = tax_color) +
   # scale_y_discrete(position = "right") +
     scale_y_discrete(position = "left") +
-  scale_x_continuous(expand = c(0,0), limits = c(0,300)) +
+  scale_x_continuous(expand = expansion(mult = c(0, 0.05))) +   # no fixed limit: the axis fits the data
   theme_classic() + theme(
     legend.position = "right",
     legend.title = element_blank(),
@@ -2429,7 +2778,7 @@ indicator_barplot_cluster <- cluster_indic_bin %>%
     labs(x = "Number of indicator ASVs", y = "k-means cluster")
 ```
 
-## Water mass-specific indicator results
+## Figure: water mass indicators
 
 ```{r}
 # head(watermass_indic_bin)
@@ -2445,7 +2794,7 @@ indicator_bar_watermass <- watermass_indic_bin %>%
              color = "grey20", width = 0.6, linewidth = 0.3) +
   scale_fill_manual(values = tax_color) +
   scale_y_discrete(position = "left") +
-  scale_x_continuous(expand = c(0,0), limits = c(0,300)) +
+  scale_x_continuous(expand = expansion(mult = c(0, 0.05))) +   # no fixed limit: the axis fits the data
   theme_classic() + theme(
     legend.position = "right",
     legend.title = element_blank(),
@@ -2457,10 +2806,99 @@ indicator_bar_watermass <- watermass_indic_bin %>%
   guides(fill = guide_legend(reverse = TRUE, ncol = 1)) +
     labs(x = "Number of indicator ASVs", y = "Water mass")
 ```
-Supplemental figure for water masses and kmean clustering indicator species.
+
+## Supplementary figure: both panels
+
+First check that every indicator ASV is in the figure (the bars must add up to the totals above).
+
+```{r}
+stopifnot(sum(indicator_barplot_cluster$data$COUNT) == nrow(cluster_indic_bin),
+          sum(indicator_bar_watermass$data$COUNT) == nrow(watermass_indic_bin))
+```
+
 ```{r, fig.height=4, fig.width=10}
  (indicator_barplot_cluster + theme(legend.position = "none")) + indicator_bar_watermass + plot_layout(ncol = 2)
 ggsave("figures/indicator-2panel.svg", width = 10, height = 4, device = "svg", limitsize = FALSE)
+```
+
+## Comparison only: group sizes equalized (IndVal.g)
+
+**This is a comparison. The main results above use IndVal.** IndVal does not adjust for groups with different numbers of samples, and the groups here are very uneven. `IndVal.g` gives every group the same weight, whatever its number of samples. Everything else is the same as in the main analysis: the same ASVs, 9,999 permutations, `set.seed(1234)`, single groups only, Benjamini-Hochberg within each run, and adjusted p <= 0.05.
+
+```{r}
+cluster_indic_g_all <- summary_fxn_indic_spp((indic_input$CLUSTER), abun, "Cluster", func = "IndVal.g")
+watermass_indic_g_all <- summary_fxn_indic_spp((indic_input$WATER_MASS), abun, "Water mass", func = "IndVal.g")
+
+# Same ASVs as the main analysis, each one once per run
+stopifnot(setequal(cluster_indic_g_all$FeatureID, cluster_indic_all$FeatureID),
+          setequal(watermass_indic_g_all$FeatureID, watermass_indic_all$FeatureID),
+          nrow(cluster_indic_g_all) == ncol(abun), nrow(watermass_indic_g_all) == ncol(abun))
+```
+
+```{r}
+# One row per ASV and run: the group it indicates with each statistic (NA = not an indicator)
+indval_compare <- full_join(
+  bind_rows(cluster_indic_bin, watermass_indic_bin) %>% 
+    select(Run = PARAM_INDV, FeatureID, group_indval = Indicative_of),
+  bind_rows(cluster_indic_g_all, watermass_indic_g_all) %>% 
+    filter(p_adj <= indic_alpha) %>% 
+    select(Run = PARAM_INDV, FeatureID, group_indval_g = Indicative_of),
+  by = c("Run", "FeatureID")) %>% 
+  mutate(across(starts_with("group_"), ~ str_remove(.x, "^s\\.")))
+
+group_sizes <- bind_rows(
+  count(indic_input, Group = as.character(CLUSTER), name = "Samples") %>% mutate(Run = "Cluster"),
+  count(indic_input, Group = as.character(WATER_MASS), name = "Samples") %>% mutate(Run = "Water mass"))
+
+# Counts per group. IndVal = shared + moved out + only IndVal; IndVal.g = shared + moved in + only IndVal.g
+indval_compare_counts <- group_sizes %>% 
+  left_join(indval_compare, by = "Run", relationship = "many-to-many") %>% 
+  mutate(in_indval = coalesce(group_indval == Group, FALSE),
+         in_indval_g = coalesce(group_indval_g == Group, FALSE)) %>% 
+  group_by(Run, Group, Samples) %>% 
+  summarise(IndVal = sum(in_indval),
+            IndVal.g = sum(in_indval_g),
+            Shared_same_group = sum(in_indval & in_indval_g),
+            Moved_to_other_group = sum(in_indval & !in_indval_g & !is.na(group_indval_g)),
+            Moved_from_other_group = sum(in_indval_g & !in_indval & !is.na(group_indval)),
+            Only_IndVal = sum(in_indval & is.na(group_indval_g)),
+            Only_IndVal.g = sum(in_indval_g & is.na(group_indval)),
+            .groups = "drop")
+
+# The counts must add up, per group and to the main totals
+stopifnot(
+  with(indval_compare_counts, all(IndVal == Shared_same_group + Moved_to_other_group + Only_IndVal)),
+  with(indval_compare_counts, all(IndVal.g == Shared_same_group + Moved_from_other_group + Only_IndVal.g)),
+  sum(indval_compare_counts$IndVal) == nrow(cluster_indic_bin) + nrow(watermass_indic_bin))
+
+write.csv(indval_compare_counts, file = "output-tables/supp-table-indicator-indval-comparison.csv", row.names = FALSE)
+gt(indval_compare_counts, groupname_col = "Run")
+```
+
+Where the ASVs that change group go (indicators with both statistics, but for different groups):
+
+```{r}
+indval_compare %>% 
+  filter(group_indval != group_indval_g) %>% 
+  count(Run, group_indval, group_indval_g, name = "ASVs") %>% 
+  arrange(Run, desc(ASVs)) %>% 
+  print(n = Inf)
+```
+
+The three protist groups with the most indicator ASVs, with each statistic (ties are all shown):
+
+```{r}
+indval_compare %>% 
+  pivot_longer(starts_with("group_"), names_to = "Statistic", values_to = "Group", values_drop_na = TRUE) %>% 
+  mutate(Statistic = if_else(Statistic == "group_indval", "IndVal", "IndVal.g")) %>% 
+  left_join(tax_annot, by = "FeatureID") %>% 
+  count(Run, Group, Statistic, Supergroup_simplified) %>% 
+  group_by(Run, Group, Statistic) %>% 
+  mutate(Percent = round(100 * n / sum(n), 1)) %>% 
+  slice_max(n, n = 3) %>% 
+  summarise(Top_groups = str_c(Supergroup_simplified, " (", n, ", ", Percent, "%)", collapse = "; "), .groups = "drop") %>% 
+  pivot_wider(names_from = Statistic, values_from = Top_groups) %>% 
+  gt(groupname_col = "Run")
 ```
 
 
@@ -2566,12 +3004,6 @@ unique(trait_asv$Class)
 
 ```{r, fig.width=9, fig.height=4}
 # unique(trait_asv$SUPERGROUP_CLASS)
-blues <- c("#dde4f0","#b7cae8","#96b3e3",
-           "#6b94d6","#3473d9", "#0b4fbd",
-           "#0b429c", "#07214a", "#081730")
-
-names(blues) <- depth_bin
-
 trait_asv %>% 
   left_join(table_wstn_wdepth) %>%
   mutate(TAX_CLASS = case_when(
@@ -2684,6 +3116,214 @@ write.csv(table_s2, file = "output-tables/ciliate_dino_summary_TableS2.csv")
 ```
 
 
+# Reviewer-requested figures
+
+<!-- SKH: response to review comment changes -->
+
+**SKH: response to review comment changes.** New figures requested in the review (Dec 2026). Each chunk starts with `# SKH:` lines that name the review comment it answers.
+
+## Environmental profiles (R1.2a)
+
+One summary figure of the measured environmental data: a depth profile of each variable, one line per station, colored by transect. The grey band is the range of DCM depths across stations. Profiles use only the sampled Niskin depths (the same data that go into the RDA).
+
+```{r, fig.width=11, fig.height=7}
+# SKH: response to review comment changes
+# SKH: R1.2a, single summary figure of the environmental data
+env_vars <- c("Temperature" = "Temperature (°C)",
+              "Salinity" = "Salinity",
+              "Oxygen_CTD" = "Oxygen",
+              "NO3" = "NO3 (µM)",
+              "NO2" = "NO2 (µM)",
+              "NH4" = "NH4 (µM)",
+              "PO4" = "PO4 (µM)",
+              "SIL" = "SiO4 (µM)",
+              "DIC" = "DIC (µmol/kg)",
+              "TA" = "TA (µmol/kg)",
+              "DIC_TA" = "DIC:TA",
+              "pH" = "pH")
+
+env_profiles <- table_supp %>%
+  ungroup() %>%
+  distinct(STN_NISKIN, Station, TRANSECT, Depth, DCM, across(any_of(names(env_vars)))) %>%
+  mutate(DIC_TA = DIC / TA) %>%
+  pivot_longer(cols = any_of(names(env_vars)), names_to = "VARIABLE", values_to = "VALUE") %>%
+  filter(!is.na(VALUE)) %>%
+  mutate(VARIABLE = factor(env_vars[VARIABLE], levels = env_vars)) %>%
+  arrange(Station, VARIABLE, Depth)   # geom_path() draws in this order: shallow to deep
+
+# DCM depth range across stations
+dcm_range <- table_supp %>% ungroup() %>% distinct(Station, DCM) %>%
+  summarise(DCM_MIN = min(DCM, na.rm = TRUE), DCM_MAX = max(DCM, na.rm = TRUE))
+
+env_profile_plot <- ggplot(env_profiles, aes(x = VALUE, y = Depth, group = Station, color = TRANSECT)) +
+  annotate("rect", xmin = -Inf, xmax = Inf, ymin = dcm_range$DCM_MIN, ymax = dcm_range$DCM_MAX,
+           fill = "grey85", alpha = 0.6) +
+  geom_path(linewidth = 0.4, alpha = 0.8) +
+  geom_point(size = 1.2) +
+  scale_y_continuous(trans = scales::transform_compose(scales::transform_log10(), scales::transform_reverse()),
+                     breaks = c(2, 10, 50, 200, 1000, 3000)) +   # log depth, surface at top
+  scale_color_manual(values = transect_color) +
+  facet_wrap(~ VARIABLE, scales = "free_x", nrow = 2) +
+  labs(x = NULL, y = "Depth (m, log scale)", color = "Transect") +
+  theme_gom +
+  theme(legend.title = element_text(),
+        strip.background = element_blank(),
+        strip.text = element_text(face = "bold", size = 9),
+        axis.text.x = element_text(size = 7))
+env_profile_plot
+# ggsave("figures/supp-environmental-profiles.svg", env_profile_plot, width = 11, height = 7, device = "svg")
+```
+
+## Relative abundance of major groups (R1.2b)
+
+Mean relative sequence abundance of the same taxonomic groups used in the revised Table 2, by water mass and by position relative to the DCM. Relative abundance is computed per sample first, then averaged.
+
+```{r, fig.width=9, fig.height=5}
+# SKH: response to review comment changes
+# SKH: R1.2b, relative abundance of the major groups
+# Shared colors; Gyrista are one group here (as in Table 2), in the color used for diatoms in Figure 4
+major_group_color_gyrista <- c(major_group_color[c("Dinoflagellates (no Syndiniales)", "Syndiniales", "Radiolaria", "Ciliates")],
+                               "Gyrista" = major_group_color[["Diatoms"]],
+                               major_group_color[c("Bigyra", "Haptista", "Other protists")])
+
+major_groups <- asv_long_avg_wtax_clean %>%
+  ungroup() %>%
+  # Mutually exclusive groups, matching the Table 2 definitions
+  mutate(MAJOR_GROUP = case_when(
+    Class == "Syndiniales" ~ "Syndiniales",
+    Subdivision == "Dinoflagellata" ~ "Dinoflagellates (no Syndiniales)",
+    Subdivision == "Radiolaria" ~ "Radiolaria",
+    Subdivision == "Ciliophora" ~ "Ciliates",
+    Subdivision == "Gyrista" ~ "Gyrista",
+    Subdivision == "Bigyra" ~ "Bigyra",
+    Supergroup == "Haptista" ~ "Haptista",
+    TRUE ~ "Other protists")) %>%
+  group_by(STN_NISKIN, MAJOR_GROUP) %>%
+  summarise(SEQ = sum(MEAN_REPS_seq), .groups = "drop") %>%
+  group_by(STN_NISKIN) %>%
+  mutate(REL_ABUN = SEQ / sum(SEQ)) %>%
+  ungroup() %>%
+  complete(STN_NISKIN, MAJOR_GROUP, fill = list(SEQ = 0, REL_ABUN = 0)) %>%   # a group absent from a sample counts as 0
+  left_join(table_supp %>% ungroup() %>% distinct(STN_NISKIN, WATER_MASS, DCM_THRESHOLD), by = "STN_NISKIN")
+
+major_group_summary <- major_groups %>%
+  group_by(WATER_MASS, DCM_THRESHOLD, MAJOR_GROUP) %>%
+  summarise(MEAN_REL_ABUN = mean(REL_ABUN), N_SAMPLES = n(), .groups = "drop") %>%
+  mutate(MAJOR_GROUP = factor(MAJOR_GROUP, levels = rev(names(major_group_color_gyrista))),
+         WATER_MASS = factor(WATER_MASS, levels = water_mass_order))
+
+# Number of samples behind each bar
+n_labels <- major_group_summary %>% distinct(WATER_MASS, DCM_THRESHOLD, N_SAMPLES)
+
+major_group_plot <- ggplot(major_group_summary, aes(x = WATER_MASS, y = MEAN_REL_ABUN, fill = MAJOR_GROUP)) +
+  geom_col(color = "grey20", linewidth = 0.2, width = 0.8) +
+  geom_text(data = n_labels, aes(x = WATER_MASS, y = 1.04, label = paste0("n=", N_SAMPLES)),
+            inherit.aes = FALSE, size = 2.8) +
+  scale_fill_manual(values = major_group_color_gyrista, breaks = names(major_group_color_gyrista)) +
+  scale_y_continuous(expand = c(0, 0), limits = c(0, 1.08), breaks = seq(0, 1, 0.25)) +
+  facet_grid(cols = vars(DCM_THRESHOLD), scales = "free_x", space = "free_x") +
+  labs(x = NULL, y = "Mean relative sequence abundance", fill = NULL) +
+  theme_gom +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1),
+        strip.background = element_blank(),
+        strip.text = element_text(face = "bold"))
+major_group_plot
+# ggsave("figures/major-groups-watermass-dcm.svg", major_group_plot, width = 9, height = 5, device = "svg")
+```
+
+## Trophic modes across the transects (R2)
+
+Trophic modes of dinoflagellates and ciliates (`trait_asv`, assigned from the Jones et al. trophic mode database and manual curation) shown across stations and depth. The detailed morphotypes are collapsed into five broad modes. Sequence proportions are relative to all dinoflagellate + ciliate sequences in each sample, so they show composition, not absolute abundance.
+
+```{r, fig.width=12, fig.height=6}
+# SKH: response to review comment changes
+# SKH: R2, trophic modes shown spatially (stations shore to offshore x depth)
+trophic_color <- c("Parasite" = "#7b2d8b",
+                   "Mixotroph" = "#2a9d8f",
+                   "Heterotroph" = "#e76f51",
+                   "Autotroph" = "#8ab17d",
+                   "Unassigned" = "grey85")
+
+# Stations ordered within each transect by distance to the Mississippi outflow
+stn_order_outflow <- table_supp %>% ungroup() %>%
+  distinct(Station, TRANSECT, DIST_OUTFLOW) %>%
+  group_by(Station, TRANSECT) %>% summarise(DIST_OUTFLOW = mean(DIST_OUTFLOW), .groups = "drop") %>%
+  arrange(TRANSECT, DIST_OUTFLOW) %>%
+  pull(Station) %>% as.character()
+
+trophic_spatial <- trait_asv %>%
+  ungroup() %>%
+  mutate(TROPHIC_MODE = case_when(
+    is.na(MORPHOTYPE) ~ "Unassigned",
+    grepl("parasite", MORPHOTYPE, ignore.case = TRUE) & !grepl("mixotroph|heterotroph", MORPHOTYPE, ignore.case = TRUE) ~ "Parasite",
+    grepl("mixotroph", MORPHOTYPE, ignore.case = TRUE) ~ "Mixotroph",
+    grepl("heterotroph", MORPHOTYPE, ignore.case = TRUE) ~ "Heterotroph",
+    MORPHOTYPE == "Autotroph" ~ "Autotroph",
+    TRUE ~ "Unassigned")) %>%
+  group_by(STN_NISKIN, TROPHIC_MODE) %>%
+  summarise(SEQ = sum(MEAN_REPS_seq), .groups = "drop") %>%
+  group_by(STN_NISKIN) %>%
+  mutate(REL_ABUN = SEQ / sum(SEQ)) %>%
+  ungroup() %>%
+  left_join(table_supp %>% ungroup() %>% distinct(STN_NISKIN, Station, TRANSECT, DEPTH_BIN), by = "STN_NISKIN") %>%
+  # Average the few cases where two Niskins fall in the same station x depth bin
+  group_by(Station, TRANSECT, DEPTH_BIN, TROPHIC_MODE) %>%
+  summarise(REL_ABUN = mean(REL_ABUN), .groups = "drop") %>%
+  group_by(Station, TRANSECT, DEPTH_BIN) %>%
+  mutate(REL_ABUN = REL_ABUN / sum(REL_ABUN)) %>%
+  ungroup() %>%
+  mutate(TROPHIC_MODE = factor(TROPHIC_MODE, levels = rev(names(trophic_color))),
+         Station = factor(Station, levels = stn_order_outflow),
+         DEPTH_BIN = factor(DEPTH_BIN, levels = rev(depth_bin)))
+
+# How much of the dinoflagellate + ciliate signal has an assigned trophic mode?
+trophic_spatial %>% filter(TROPHIC_MODE == "Unassigned") %>% summarise(MEDIAN_UNASSIGNED = median(REL_ABUN))
+
+trophic_plot <- ggplot(trophic_spatial, aes(x = REL_ABUN, y = DEPTH_BIN, fill = TROPHIC_MODE)) +
+  geom_col(color = "grey20", linewidth = 0.15, width = 0.85) +
+  scale_fill_manual(values = trophic_color, breaks = names(trophic_color)) +
+  scale_x_continuous(breaks = c(0, 0.5, 1), labels = c("0", "0.5", "1"), expand = c(0, 0)) +
+  facet_grid(cols = vars(TRANSECT, Station), space = "free_y", scales = "free_y") +
+  labs(x = "Proportion of dinoflagellate + ciliate sequences (stations ordered by distance from outflow within each transect)",
+       y = NULL, fill = "Trophic mode") +
+  theme_gom +
+  theme(legend.title = element_text(),
+        strip.background = element_blank(),
+        strip.text = element_text(size = 8),
+        axis.text.x = element_text(size = 6),
+        panel.spacing.x = unit(0.15, "lines"))
+trophic_plot
+# ggsave("figures/trophic-modes-spatial.svg", trophic_plot, width = 12, height = 6, device = "svg")
+```
+
+## T-S plot with water mass assignments (R2)
+
+The T-S plots above already show the Portela et al. (2018) water mass definitions as boxes. This version colors each sample by the water mass it was assigned to, so the reader can see the assignment and the definitions together.
+
+```{r, fig.width=7, fig.height=6}
+# SKH: response to review comment changes
+# SKH: R2, water masses shown on the T-S plot
+ts_watermass <- ggplot() +
+  geom_rect(data = water_mass_mod, aes(xmin = SAL_MIN_2, xmax = SAL_MAX, ymin = TEMP_MIN, ymax = TEMP_MAX),
+            fill = "grey90", color = "grey40", linewidth = 0.4, alpha = 0.3) +
+  geom_text_repel(data = water_mass_mod, size = 3, fontface = "bold", color = "black",
+                  aes(label = Watermass, x = SAL_MIN_2, y = TEMP_MIN),
+                  box.padding = 1.5, nudge_x = .25, nudge_y = .5,
+                  segment.linetype = 3, segment.alpha = 0.8, force = 1, point.padding = 0.5) +
+  geom_point(data = ts_cluster_df %>% ungroup() %>% distinct(STN_NISKIN, Salinity, Temperature, WATER_MASS, SURFACE),
+             aes(x = Salinity, y = Temperature, fill = WATER_MASS, shape = SURFACE),
+             size = 2.8, stroke = 0.5, color = "black") +
+  scale_fill_manual(values = water_mass_color) +
+  scale_shape_manual(values = c(21, 23)) +
+  scale_x_continuous(limits = c(25, 41)) +
+  guides(fill = guide_legend(override.aes = list(shape = 21, size = 4))) +
+  labs(x = "Salinity", y = "Temperature (°C)", fill = "Assigned water mass", shape = NULL) +
+  theme_bw() +
+  theme(axis.text = element_text(color = "black", size = 11),
+        panel.grid.major = element_line(color = "grey80", linetype = "dashed"))
+ts_watermass
+# ggsave("figures/ts-plot-watermass.svg", ts_watermass, width = 7, height = 6, device = "svg")
+```
 
 # Network analysis
 

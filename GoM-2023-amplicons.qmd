@@ -573,6 +573,8 @@ Isolating Domain to "Eukaryota", removing bacteria, "Unassigned" and eukaryotes 
 asv_long_wtax <- asv_long_cleaned_mod %>%
   filter(Domain == "Eukaryota") %>%
   filter(Supergroup != "nucl") %>%
+  # Remove animals, fungi and choanoflagellates; is.na() keeps ASVs with no Division assigned
+  filter(is.na(Division) | Division != "Opisthokonta") %>%
   mutate(DIVISION = case_when(
     Subdivision == "X" ~ "Unannotated",
     is.na(Subdivision) ~ "Unannotated",
@@ -620,7 +622,7 @@ length(unique(asv_long_wtax$FeatureID))
 ```{r}
 head(asv_long_wtax)
 ```
-Number of PCR replicate files per sample (most have 2; some have 1 or 4). Below, sums across replicates, then divide by the replicates the sample actually has, so an ASV missing from one replicate counts as 0 there (not ignored). 
+Number of replicate files per sample (most have 2; some have 1 or 4). Files with and without `_orig` in the name are **technical** replicates. `REP1` and `REP2` are **biological** replicates; only S2_N6 and S2_N11 have both, with two technical files each. Because those files are balanced, averaging all four at once gives the same values as averaging the technical files first and then the biological replicates. Below, sums across replicates, then divide by the replicates the sample actually has, so an ASV missing from one replicate counts as 0 there (not ignored). 
 
 ```{r}
 n_reps <- asv_long_cleaned_mod %>%
@@ -657,16 +659,47 @@ glimpse(asvs_total_seq)
 length(unique(asvs_total_seq$FeatureID))
 sum(asvs_total_seq$SEQ_SUM)
 
-# Starting with 22 mill
-# 38,262 ASVs
+# Starting with 14.3 mill (corrected replicate averaging, Opisthokonta removed)
+# 34,639 ASVs
 
 asvs_to_keep <- unique(asvs_total_seq$FeatureID)
 ```
-Cleaned and averaged: 22 million sequences and 38,262 ASVs
+Cleaned and averaged: 14,344,857 sequences and 34,639 ASVs
 
-Filtered the whole dataset by ASVs that have more than 100 sequences total
-Leaving us with 21,865,501 total sequences.
-10,563 ASVs
+Filtered the whole dataset by ASVs that have at least 50 sequences total (revised Dec 2026; previously more than 100).
+Leaving us with 14,024,886 total sequences.
+10,486 ASVs
+
+### Supplementary table: what each QC step removes
+
+ASVs and sequences remaining after each quality-control step (responds to R2's request to show how much of the reduction is due to the abundance threshold). Steps 1-2 use numbers recorded earlier in this document; steps 3-6 are computed from the objects above.
+
+```{r}
+# Helper: number of ASVs and total sequences in a long-format table
+qc_summary <- function(df, count_col) {
+  tibble(ASVs = n_distinct(df$FeatureID),
+         Sequences = sum(df[[count_col]]))
+}
+
+qc_steps <- bind_rows(
+  # Steps 1-2 recorded earlier in this document
+  tibble(Step = "1. Raw DADA2 output", ASVs = 61813, Sequences = 48463174),
+  tibble(Step = "2. After decontam (766 ASVs removed)", ASVs = 61813 - 766, Sequences = 42775994),
+  qc_summary(asv_long_cleaned_mod, "SEQUENCE_COUNT") %>%
+    mutate(Step = "3. Remove controls, S12_N10 and replicate files with < 40,000 reads"),
+  qc_summary(asv_long_wtax, "SEQUENCE_COUNT") %>%
+    mutate(Step = "4. Keep Eukaryota only (remove Bacteria, Unassigned, :nucl, Opisthokonta)"),
+  qc_summary(asv_long_avg_wtax, "MEAN_REPS_seq") %>%
+    mutate(Step = "5. Average replicate files (absences counted as 0)"),
+  qc_summary(asv_long_avg_wtax %>% filter(FeatureID %in% asvs_to_keep), "MEAN_REPS_seq") %>%
+    mutate(Step = "6. Keep ASVs with >= 50 sequences across the data set")
+) %>%
+  select(Step, ASVs, Sequences) %>%
+  mutate(Pct_sequences_of_raw = round(100 * Sequences / 48463174, 1))
+
+qc_steps %>% gt::gt() %>% gt::fmt_number(columns = c(ASVs, Sequences), decimals = 0)
+write.csv(qc_steps, file = "output-tables/supp-table-qc-steps.csv", row.names = FALSE)
+```
 
 ### Rename data R objects
 
@@ -691,10 +724,10 @@ Core data frames to take to additional code.
 
 ```{r}
 # | eval: false
-save(asv_long_avg_wtax_clean,
-     asv_long_wtax_clean, tax_key,
-     metadata_allsamples, metadata_seqsamples, metadata_stn_info,
-     file = "input-data/gulf-2023-sequence-analysis_12152026.RData")
+# save(asv_long_avg_wtax_clean,
+#      asv_long_wtax_clean, tax_key,
+#      metadata_allsamples, metadata_seqsamples, metadata_stn_info,
+#      file = "input-data/gulf-2023-sequence-analysis_12152026.RData")
 ```
 
 
