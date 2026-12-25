@@ -22,7 +22,7 @@ library(plotly); library(viridis); library(vegan)
 ```
 
 ```{r}
-load("input-data/gulf-2023-sequence-analysis_02062026.RData", verbose = TRUE)
+load("input-data/gulf-2023-sequence-analysis_12152026.RData", verbose = TRUE)
 ```
 
 ```{r}
@@ -170,6 +170,56 @@ INSET + inset_element(LARGE, 0.4, 0.4, 1.2, 1, align_to = "plot", clip = FALSE)
 # ggsave("figures/map_overview.svg", width = 8, height = 8, device = "svg", limitsize = FALSE)
 ```
 
+### Map with transects labeled
+
+```{r, fig.width=7, fig.height=7}
+# SKH: response to review comment changes
+# SKH: R1.11, label the transects on the map
+# Same values as transect_color in gulf-data-analysis_2023.qmd (change both together)
+transect_color <- c("transect1" = "#c0392b", "transect2" = "#e1a730", "transect3" = "#EB6CFF")
+
+transect_lines <- metadata_seqsamples %>%
+  ungroup() %>%
+  filter(Depth < 5) %>%
+  distinct(Station, TRANSECT, Latitude, Longitude) %>%
+  group_by(Station, TRANSECT) %>%
+  summarise(Latitude = mean(Latitude), Longitude = mean(Longitude), .groups = "drop") %>%
+  arrange(TRANSECT, Station)
+
+# One label per transect, next to one end of the transect (chosen so the labels do not overlap).
+# Edit LABEL_STATION to move a label to another station, or LABEL_DY (degrees latitude) to shift it up or down.
+transect_label_pos <- tibble(TRANSECT = c("transect1", "transect2", "transect3"),
+                             LABEL_STATION = c(1, 9, 15),
+                             LABEL_DY = c(0.15, 0.25, -0.2)) %>%
+  left_join(transect_lines, by = c("TRANSECT", "LABEL_STATION" = "Station")) %>%
+  mutate(LABEL = str_replace(TRANSECT, "transect", "Transect "),
+         Latitude = Latitude + LABEL_DY)
+
+INSET_TRANSECTS <- ggplot(data = world) +
+  geom_sf(color = "black", linewidth = 0.6, fill = "grey10", alpha = 0.8) +
+  coord_sf(xlim = c(-91, -85), ylim = c(27, 31), expand = FALSE) +
+  geom_path(data = transect_lines, aes(x = Longitude, y = Latitude, group = TRANSECT, color = TRANSECT),
+            linewidth = 1.2) +
+  geom_point(data = transect_lines, aes(x = Longitude, y = Latitude, color = TRANSECT),
+             size = 5, shape = 21, fill = "white", stroke = 1.2) +
+  geom_text(data = transect_lines, aes(label = Station, x = Longitude, y = Latitude), size = 3) +
+  geom_label(data = transect_label_pos, aes(x = Longitude, y = Latitude, label = LABEL, color = TRANSECT),
+             size = 3.5, fontface = "bold", fill = "white", label.size = 0.4) +
+  scale_color_manual(values = transect_color) +
+  labs(y = "Latitude (°N)", x = "Longitude (°W)") +
+  scale_x_reverse() +
+  theme_classic() +
+  theme(legend.position = "none",
+        axis.text = element_text(size = 12, colour = "black"),
+        axis.title = element_text(size = 12, colour = "black"),
+        panel.background = element_rect(fill = "#B4C7D9"),
+        plot.background = element_blank(),
+        panel.border = element_rect(fill = NA))
+
+INSET_TRANSECTS + inset_element(LARGE, 0.4, 0.4, 1.2, 1, align_to = "plot", clip = FALSE)
+# ggsave("figures/map_overview_transects.svg", width = 8, height = 8, device = "svg", limitsize = FALSE)
+```
+
 Station points and labels.
 
 ```{r}
@@ -204,7 +254,7 @@ library(MBA)
 
 
 ```{r}
-load("input-data/gulf-2023-sequence-analysis_02062026.RData", verbose = TRUE)
+load("input-data/gulf-2023-sequence-analysis_12152026.RData", verbose = TRUE)
 head(asv_long_avg_wtax_clean)
 ```
 
@@ -444,6 +494,8 @@ interpolate_depth_long_asv(depth_asv_odv, "transect1","ASV_COUNT", 400, 2000,"To
 
 ### Total ASVs panel
 
+
+
 ```{r, fig.height=5, fig.width=15, warning=FALSE}
 (interpolate_lat_long_asv(surface_asv_odv, "ASV_COUNT", 400, 2000, "Total ASVs") + theme(legend.position = "none")) +
 interpolate_depth_long_asv(depth_asv_odv, "transect1","ASV_COUNT", 400, 2000,"Total ASVs") +
@@ -451,6 +503,57 @@ interpolate_depth_long_asv(depth_asv_odv, "transect1","ASV_COUNT", 400, 2000,"To
   (interpolate_depth_long_asv(depth_asv_odv, "transect3","ASV_COUNT", 400, 2000, "Total ASVs") + theme(legend.position = "none")) +
   plot_layout(nrow = 1) + plot_annotation(tag_levels = c("a"))
 # ggsave("figures/asv-map-all.svg", width = 15, height = 5, device = "svg", limitsize = FALSE)
+```
+
+### Water masses on the transect sections (R2)
+
+<!-- SKH: response to review comment changes -->
+
+**SKH: response to review comment changes.** The same total-ASV sections, with each sample point colored by its assigned water mass. Water mass assignments come from `table_supp` in `RDA_Robjects_12152026.RData` (written by `gulf-data-analysis_2023.qmd`).
+
+```{r}
+# SKH: response to review comment changes
+# SKH: R2, show water masses on the transect sections
+# Load into a separate environment so the other objects in this file are not overwritten
+rda_objects <- new.env()
+load("RDA_Robjects_12152026.RData", envir = rda_objects)   # table_supp, with WATER_MASS for each sample
+
+water_mass_order <- c("AAIW", "CSWr", "GCW", "NADW", "NASUW", "TACW", "TACWn", "Uncharacterized Upper", "Uncharacterized Deep")
+water_mass_color <- c("darkblue", "orange", "forestgreen", "lightgreen", "lightblue", "darkred", "pink", "grey80", "grey20")
+names(water_mass_color) <- water_mass_order
+
+watermass_points <- metadata_seqsamples %>%
+  ungroup() %>%
+  distinct(STN_NISKIN, Station, Latitude, Longitude, Depth, TRANSECT) %>%
+  left_join(rda_objects$table_supp %>% ungroup() %>% distinct(STN_NISKIN, WATER_MASS), by = "STN_NISKIN") %>%
+  mutate(WATER_MASS = factor(WATER_MASS, levels = water_mass_order))
+
+# Adds water-mass-colored sample points on top of a section made by interpolate_depth_long_asv()
+# (colors match water_mass_color in gulf-data-analysis_2023.qmd)
+add_watermass_points <- function(section_plot, transect) {
+  section_plot +
+    # Black outline: a slightly larger black point drawn underneath each colored point
+    # (fill is already used by the ASV color scale, so the outline is a separate layer)
+    geom_point(data = watermass_points %>% filter(TRANSECT == transect),
+               aes(x = Longitude, y = Depth), size = 2.2, color = "black", show.legend = FALSE) +
+    geom_point(data = watermass_points %>% filter(TRANSECT == transect),
+               aes(x = Longitude, y = Depth, color = WATER_MASS), size = 1.5, show.legend = TRUE) +
+    # Same legend on every panel (all water masses sampled), so patchwork collects it into one
+    scale_color_manual(values = water_mass_color, name = "Water mass",
+                       limits = intersect(water_mass_order, unique(as.character(watermass_points$WATER_MASS)))) +
+    guides(color = guide_legend(override.aes = list(size = 3.5)))   # bigger keys in the legend only
+}
+```
+
+```{r, fig.height=5, fig.width=15, warning=FALSE}
+# SKH: response to review comment changes
+# SKH: R2, sections with water masses (legend kept on the last panel only)
+add_watermass_points(interpolate_depth_long_asv(depth_asv_odv, "transect1", "ASV_COUNT", 400, 2000, "Total ASVs"), "transect1") +
+  (add_watermass_points(interpolate_depth_long_asv(depth_asv_odv, "transect2", "ASV_COUNT", 400, 2000, "Total ASVs"), "transect2") + theme(legend.position = "none")) +
+  (add_watermass_points(interpolate_depth_long_asv(depth_asv_odv, "transect3", "ASV_COUNT", 400, 2000, "Total ASVs"), "transect3") +
+     theme(legend.position = "right")) +
+  plot_layout(nrow = 1, guides = "collect") + plot_annotation(tag_levels = c("a"))
+# ggsave("figures/asv-sections-watermass.svg", width = 15, height = 5, device = "svg", limitsize = FALSE)
 ```
 
 ```{r}
@@ -486,27 +589,32 @@ interpolate_depth_long_asv((depth_asv_odv %>% filter(Depth <= 200)), "transect1"
 # ggsave("figures/asv-map-all.svg", width = 15, height = 5, device = "svg", limitsize = FALSE)
 
 ```
+#### Figure 2
 
 ```{r, fig.height=5, fig.width=15, warning=FALSE}
+
 (interpolate_lat_long_asv(surface_asv_odv, "ASV_COUNT", 400, 2000, "Total ASVs") + theme(legend.position = "none")) |
-((interpolate_depth_long_asv(depth_asv_odv, "transect1","ASV_COUNT", 400, 2000,"Total ASVs") +
-  (interpolate_depth_long_asv(depth_asv_odv, "transect2","ASV_COUNT", 400, 2000, "Total ASVs") + theme(legend.position = "none")) +
-  (interpolate_depth_long_asv(depth_asv_odv, "transect3","ASV_COUNT", 400, 2000, "Total ASVs") + theme(legend.position = "none"))) /
-((interpolate_depth_long_asv((depth_asv_odv %>% filter(Depth <= 200)), "transect1","ASV_COUNT", 400, 2000,"Total ASVs") + geom_text(data = (shallow_stn %>% filter(TRANSECT == 1)), 
+((add_watermass_points(interpolate_depth_long_asv(depth_asv_odv, "transect1","ASV_COUNT", 400, 2000,"Total ASVs"), "transect1") +
+  (add_watermass_points(interpolate_depth_long_asv(depth_asv_odv, "transect2","ASV_COUNT", 400, 2000, "Total ASVs"), "transect2") + theme(legend.position = "none")) +
+  (add_watermass_points(interpolate_depth_long_asv(depth_asv_odv, "transect3","ASV_COUNT", 400, 2000, "Total ASVs"), "transect3") + theme(legend.position = "none"))) /
+((add_watermass_points(interpolate_depth_long_asv((depth_asv_odv %>% filter(Depth <= 200)), "transect1","ASV_COUNT", 400, 2000,"Total ASVs"), "transect1") + geom_text(data = (shallow_stn %>% filter(TRANSECT == 1)), 
               aes(x = Longitude, y = -3, label = (shallow_stn %>% filter(TRANSECT == 1))$Station), 
               position = position_dodge(width = 0.1),
               hjust = 0.5, vjust = 0, color= "black") +
-  scale_y_reverse(position = "right", limits = c(-3,200))) +
-  (interpolate_depth_long_asv((depth_asv_odv %>% filter(Depth <= 200)), "transect2","ASV_COUNT", 400, 2000, "Total ASVs") + geom_text(data = (shallow_stn %>% filter(TRANSECT == 2)), 
+  scale_y_reverse(position = "right", limits = c(-3,200)) +
+  guides(color = "none")) +
+  (add_watermass_points(interpolate_depth_long_asv((depth_asv_odv %>% filter(Depth <= 200)), "transect2","ASV_COUNT", 400, 2000, "Total ASVs"), "transect2") + geom_text(data = (shallow_stn %>% filter(TRANSECT == 2)), 
               aes(x = Longitude, y = -3, label = (shallow_stn %>% filter(TRANSECT == 2))$Station), 
               position = position_dodge(width = 0.1),
               hjust = 0.5, vjust = 0, color= "black") +
-  scale_y_reverse(position = "right", limits = c(-3,200))) +
-  (interpolate_depth_long_asv((depth_asv_odv %>% filter(Depth <= 200)), "transect3","ASV_COUNT", 400, 2000, "Total ASVs") + geom_text(data = (shallow_stn %>% filter(TRANSECT == 3)), 
+  scale_y_reverse(position = "right", limits = c(-3,200)) +
+  guides(color = "none")) +
+  (add_watermass_points(interpolate_depth_long_asv((depth_asv_odv %>% filter(Depth <= 200)), "transect3","ASV_COUNT", 400, 2000, "Total ASVs"), "transect3") + geom_text(data = (shallow_stn %>% filter(TRANSECT == 3)), 
               aes(x = Longitude, y = -3, label = (shallow_stn %>% filter(TRANSECT == 3))$Station), 
               position = position_dodge(width = 0.1),
               hjust = 0.5, vjust = 0, color= "black") +
-  scale_y_reverse(position = "right", limits = c(-3,200))))) +
+  scale_y_reverse(position = "right", limits = c(-3,200)) +
+  guides(color = "none")))) +
   plot_layout(guides = "collect", axis_titles = "collect") + plot_annotation(tag_levels = c("a"))
 # ggsave("figures/asv-map-all.svg", width = 15, height = 5, device = "svg", limitsize = FALSE)
 
@@ -689,110 +797,6 @@ tax_whole_asv_profile("Haptophyta_X-Prymnesiophyceae", 0, 250, "Haptophyta_X-Pry
 ```{r}
 # view(asv_long_avg_wtax_clean)
 ```
-
-
-# K-means clustering on map
-
-```{r}
-load("input-data/kmeans-membership-seqs-9.RData", verbose = TRUE)
-head(kmeans_membership_5)
-```
-
-```{r}
-CLUSTER_COLOR <- c("#bd2a2a","#c85e82", "#efc85a", "#df9147","#47c475","#8b94b5","#6e9b4a", "#606aa9", "#524740")
-CLUSTER_NUM <- c(1, 2, 3, 4, 5, 6, 7, 8, 9)
-names(CLUSTER_NUM) <- CLUSTER_COLOR
-```
-
-## Surface kmeans
-```{r}
-(metadata_seqsamples %>% 
-   filter(Depth < 6) %>% 
-   select(Station, Latitude, Longitude) %>% distinct())
-```
-
-
-```{r}
-surface_kmeans <- kmeans_membership_5 %>% 
-  separate(STN_NISKIN, into = c("STN", "NISKIN"), sep = "_", remove = FALSE) %>% 
-  mutate(Station = as.integer(str_remove(STN, "S"))) %>% 
-  select(Station, CLUSTER) %>% distinct() %>% 
-  right_join(metadata_seqsamples) %>% distinct() %>% 
-  filter(Depth < 6) %>% 
-   select(Station, CLUSTER, Latitude, Longitude) %>% distinct() %>% 
-  mutate(CLUSTER_ORDER = factor(CLUSTER, levels = CLUSTER_NUM))
-surface_kmeans
-```
-
-```{r, fig.width=7, fig.height=7}
-ggplot(data = world) +
-  geom_sf(color = "black", linewidth = 0.6, fill = "grey10", alpha = 0.8) +
-  # Set lat long region to show
-  coord_sf(xlim = c(-91, -85), ylim = c(27, 31), expand = FALSE) + # Larger region
-  # Add data points for stations
-  geom_point(data = surface_kmeans, aes(x = Longitude, y = Latitude, fill = CLUSTER_ORDER), size = 5, shape = 21, color = "grey20") +
-  scale_fill_manual(values = CLUSTER_COLOR) +
-  geom_text(data = surface_labels, aes(label = Station, x = Longitude, y = Latitude), size = 3) +
-  geom_rect(xmin = -90, xmax = -86.5, ymin = 27.5, ymax = 30, fill = NA, color = "grey10") + #inset
-  labs(y = "Latitude (°N)", x = "Longitude (°W)") +
-  scale_x_reverse() +
-  theme_classic() +
-  theme(legend.position = "none",
-    axis.text = element_text(size = 12, colour="black"),
-    axis.title = element_text(size = 12, colour="black"),
-        panel.background = element_rect(fill = "#B4C7D9"),
-    plot.background = element_blank(),
-        panel.border = element_rect(fill = NA))
-# ggsave("figures/kmeans-surface-stations.svg", width = 7, height = 7, device = "svg", limitsize = FALSE)
-```
-## Depth k-means
-
-```{r}
-depth_kmeans <- kmeans_membership_5 %>% 
-  separate(STN_NISKIN, into = c("STN", "NISKIN"), sep = "_", remove = FALSE) %>% 
-  mutate(Station = as.integer(str_remove(STN, "S"))) %>%
-  mutate(Niskin = as.integer(str_remove(NISKIN, "N"))) %>% 
-  select(Station, Niskin, CLUSTER) %>% distinct() %>%
-  left_join((metadata_seqsamples %>% select(Station, Niskin, Depth, Latitude, Longitude, TRANSECT) %>% distinct())) %>% 
-  filter(!is.na(Latitude)) %>% 
-  mutate(CLUSTER_ORDER = factor(CLUSTER, levels = CLUSTER_NUM))
-
-depth_kmeans
-```
-
-```{r}
-vert_label <- depth_kmeans %>% filter(Depth < 6) %>% select(CLUSTER_ORDER, Station, Longitude, TRANSECT) %>% distinct()
-vert_label
-max(depth_kmeans$Depth)
-```
-
-
-```{r, fig.height=4, fig.width=9}
-depth_kmeans %>% 
-  ggplot() +
-  geom_segment(data = vert_label, linetype = "dashed", aes(x = Longitude, y = 3000, yend = 0, xend = Longitude)) +
-    # Add data points
-    geom_jitter(aes(x = Longitude, y = Depth, fill = CLUSTER_ORDER), size = 4, shape = 21, color = "grey20", width = 0.1) +
-  scale_fill_manual(values = CLUSTER_COLOR) +
-    geom_text(data = vert_label,
-              aes(x = Longitude, y = -60, label = Station),
-              hjust = 0.5, vjust = -0.5, color= "black") +
-    labs(y = "Depth (m)", x = "Longitude (°W)") +
-    scale_x_reverse(n.breaks = 4, expand = c(0.1,0.1)) + 
-  scale_y_reverse(position = "right", expand = c(0.1,0)) +
-    theme_classic() +
-  facet_grid(cols = vars(TRANSECT), scales = "free", space = "free") +
-    theme(axis.text = element_text(size = 10, colour="black"),
-          panel.border = element_blank(),
-          legend.background = element_blank(),
-        legend.text = element_text(size = 14, colour="black", face = "bold"),
-        legend.title = element_blank(),
-        axis.line = element_line(),
-        legend.ticks = element_line(color = "black"),
-        legend.position="left")
-ggsave("figures/kmeans-stations-bydepth.svg", width = 9, height = 4, device = "svg", limitsize = FALSE)
-```
-
 
 
 # Session Information

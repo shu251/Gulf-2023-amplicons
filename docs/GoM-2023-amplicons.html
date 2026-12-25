@@ -144,6 +144,10 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
     <a class="nav-link" href="./GOM23_OilHW_Analysis.html"> 
 <span class="menu-text">Oil rig map</span></a>
   </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="./supp-cutoff-sensitivity.html"> 
+<span class="menu-text">Supplement: filtering cutoffs</span></a>
+  </li>  
 </ul>
           </div> <!-- /navcollapse -->
             <div class="quarto-navbar-tools">
@@ -186,7 +190,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   <li><a href="#average-across-replicates-apply-asv-threshold" id="toc-average-across-replicates-apply-asv-threshold" class="nav-link" data-scroll-target="#average-across-replicates-apply-asv-threshold"><span class="header-section-number">5.1</span> Average across replicates &amp; apply ASV threshold</a>
   <ul class="collapse">
   <li><a href="#remove-asvs-with-too-low-sequences" id="toc-remove-asvs-with-too-low-sequences" class="nav-link" data-scroll-target="#remove-asvs-with-too-low-sequences"><span class="header-section-number">5.1.1</span> Remove ASVs with too low sequences</a></li>
-  <li><a href="#rename-data-r-objects" id="toc-rename-data-r-objects" class="nav-link" data-scroll-target="#rename-data-r-objects"><span class="header-section-number">5.1.2</span> Rename data R objects</a></li>
+  <li><a href="#supplementary-table-what-each-qc-step-removes" id="toc-supplementary-table-what-each-qc-step-removes" class="nav-link" data-scroll-target="#supplementary-table-what-each-qc-step-removes"><span class="header-section-number">5.1.2</span> Supplementary table: what each QC step removes</a></li>
+  <li><a href="#rename-data-r-objects" id="toc-rename-data-r-objects" class="nav-link" data-scroll-target="#rename-data-r-objects"><span class="header-section-number">5.1.3</span> Rename data R objects</a></li>
   </ul></li>
   </ul></li>
   <li><a href="#save" id="toc-save" class="nav-link" data-scroll-target="#save"><span class="header-section-number">6</span> Save</a></li>
@@ -591,47 +596,54 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb33-18"><a href="#cb33-18" aria-hidden="true" tabindex="-1"></a>         <span class="at">NH4 =</span> <span class="st">`</span><span class="at">NH...µmol.L.</span><span class="st">`</span>,</span>
 <span id="cb33-19"><a href="#cb33-19" aria-hidden="true" tabindex="-1"></a>         <span class="at">DIC =</span> <span class="st">`</span><span class="at">Calculated..DIC..Apollo.</span><span class="st">`</span>, <span class="at">pH =</span> <span class="st">`</span><span class="at">Apollo.pH</span><span class="st">`</span>,</span>
 <span id="cb33-20"><a href="#cb33-20" aria-hidden="true" tabindex="-1"></a>         <span class="at">TA =</span> <span class="st">`</span><span class="at">TA_Final</span><span class="st">`</span>) <span class="sc">%&gt;%</span></span>
-<span id="cb33-21"><a href="#cb33-21" aria-hidden="true" tabindex="-1"></a>  <span class="fu">left_join</span>(cellcounts <span class="sc">%&gt;%</span> <span class="fu">select</span>(Station, Niskin, <span class="at">Prok_count =</span> <span class="st">`</span><span class="at">prok.count</span><span class="st">`</span>)) <span class="sc">%&gt;%</span></span>
-<span id="cb33-22"><a href="#cb33-22" aria-hidden="true" tabindex="-1"></a>  <span class="co"># separate_longer_delim(c(NO3, PO4, SIL, NO2, NH4), delim = " / ") %&gt;%</span></span>
-<span id="cb33-23"><a href="#cb33-23" aria-hidden="true" tabindex="-1"></a>  <span class="fu">pivot_longer</span>(<span class="at">cols =</span> <span class="fu">c</span>(Temperature, Salinity, Oxygen_CTD, NO3, PO4, SIL, NO2, NH4, Prok_count, DIC, TA, pH), <span class="at">names_to =</span> <span class="st">"ENV_VARIABLE"</span>, <span class="at">values_to =</span> <span class="st">"VALUE"</span>, <span class="at">values_drop_na =</span> <span class="cn">TRUE</span>, <span class="at">values_transform =</span> as.numeric) <span class="sc">%&gt;%</span></span>
-<span id="cb33-24"><a href="#cb33-24" aria-hidden="true" tabindex="-1"></a>  <span class="fu">group_by</span>(Station, Niskin, Depth, Latitude, Longitude, Pressure, Date, Time_UTC, ENV_VARIABLE) <span class="sc">%&gt;%</span></span>
-<span id="cb33-25"><a href="#cb33-25" aria-hidden="true" tabindex="-1"></a>    <span class="fu">summarise</span>(<span class="at">value =</span> <span class="fu">mean</span>(VALUE)) <span class="sc">%&gt;%</span> </span>
-<span id="cb33-26"><a href="#cb33-26" aria-hidden="true" tabindex="-1"></a>  <span class="fu">ungroup</span>() <span class="sc">%&gt;%</span> </span>
-<span id="cb33-27"><a href="#cb33-27" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="at">DATE_GMT =</span> <span class="fu">mdy</span>(Date),</span>
-<span id="cb33-28"><a href="#cb33-28" aria-hidden="true" tabindex="-1"></a>         <span class="at">TIME_GMT =</span> <span class="fu">format</span>(<span class="fu">strptime</span>(Time_UTC, <span class="st">"%H:%M:%S"</span>), <span class="st">"%H:%M:%S"</span>)) <span class="sc">%&gt;%</span></span>
-<span id="cb33-29"><a href="#cb33-29" aria-hidden="true" tabindex="-1"></a>  <span class="co"># Use glue to combine</span></span>
-<span id="cb33-30"><a href="#cb33-30" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="at">datetime_string =</span> <span class="fu">str_glue</span>(<span class="st">"{DATE_GMT} {TIME_GMT}"</span>),</span>
-<span id="cb33-31"><a href="#cb33-31" aria-hidden="true" tabindex="-1"></a>    <span class="co"># Parse the combined string using ymd_hms() keep in GMT time.</span></span>
-<span id="cb33-32"><a href="#cb33-32" aria-hidden="true" tabindex="-1"></a>    <span class="at">datetime =</span> <span class="fu">ymd_hms</span>(datetime_string, <span class="at">tz =</span> <span class="st">"GMT"</span>)) <span class="sc">%&gt;%</span> </span>
-<span id="cb33-33"><a href="#cb33-33" aria-hidden="true" tabindex="-1"></a>  <span class="co"># Create new column with a new time zone</span></span>
-<span id="cb33-34"><a href="#cb33-34" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="at">datetime_cst =</span> <span class="fu">with_tz</span>(datetime, <span class="at">tzone =</span> <span class="st">"US/Central"</span>)) <span class="sc">%&gt;%</span> </span>
-<span id="cb33-35"><a href="#cb33-35" aria-hidden="true" tabindex="-1"></a>  <span class="co"># Add sunrise</span></span>
-<span id="cb33-36"><a href="#cb33-36" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="at">SUNRISE =</span> <span class="fu">sunrise_set_newcol</span>(Latitude, <span class="sc">-</span>Longitude, </span>
-<span id="cb33-37"><a href="#cb33-37" aria-hidden="true" tabindex="-1"></a>                                      datetime_cst, <span class="at">direction =</span> <span class="st">"sunrise"</span>),</span>
-<span id="cb33-38"><a href="#cb33-38" aria-hidden="true" tabindex="-1"></a>         <span class="at">SUNSET =</span> <span class="fu">sunrise_set_newcol</span>(Latitude, <span class="sc">-</span>Longitude,</span>
-<span id="cb33-39"><a href="#cb33-39" aria-hidden="true" tabindex="-1"></a>                                      datetime_cst, <span class="at">direction =</span> <span class="st">"sunset"</span>),</span>
-<span id="cb33-40"><a href="#cb33-40" aria-hidden="true" tabindex="-1"></a>         <span class="at">DAYTIME_INT =</span> <span class="fu">interval</span>(<span class="fu">ymd_hms</span>(SUNRISE), <span class="fu">ymd_hms</span>(SUNSET)),</span>
-<span id="cb33-41"><a href="#cb33-41" aria-hidden="true" tabindex="-1"></a>         <span class="at">DAY_NIGHT =</span> <span class="fu">case_when</span>(</span>
-<span id="cb33-42"><a href="#cb33-42" aria-hidden="true" tabindex="-1"></a>           <span class="fu">ymd_hms</span>(datetime_cst) <span class="sc">%within%</span> DAYTIME_INT <span class="sc">~</span> <span class="st">"Day"</span>,</span>
-<span id="cb33-43"><a href="#cb33-43" aria-hidden="true" tabindex="-1"></a>           <span class="cn">TRUE</span> <span class="sc">~</span> <span class="st">"Night"</span></span>
-<span id="cb33-44"><a href="#cb33-44" aria-hidden="true" tabindex="-1"></a>         )) <span class="sc">%&gt;%</span> </span>
-<span id="cb33-45"><a href="#cb33-45" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="at">HR_OF_DAY =</span> <span class="fu">hour</span>(datetime_cst)) <span class="sc">%&gt;%</span> </span>
-<span id="cb33-46"><a href="#cb33-46" aria-hidden="true" tabindex="-1"></a>  <span class="fu">select</span>(<span class="sc">-</span>DAYTIME_INT, <span class="sc">-</span>datetime_string, <span class="sc">-</span>datetime) <span class="sc">%&gt;%</span> </span>
-<span id="cb33-47"><a href="#cb33-47" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="at">stn =</span> <span class="fu">paste</span>(<span class="st">"S"</span>, Station, <span class="at">sep =</span> <span class="st">""</span>)) <span class="sc">%&gt;%</span> </span>
-<span id="cb33-48"><a href="#cb33-48" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="at">STN_ORDER =</span> <span class="fu">factor</span>(stn, <span class="at">levels =</span> offshore_on_shore_order),</span>
-<span id="cb33-49"><a href="#cb33-49" aria-hidden="true" tabindex="-1"></a>         <span class="at">TRANSECT =</span> <span class="fu">factor</span>(stn, <span class="at">levels =</span> offshore_on_shore_order, <span class="at">labels =</span> transect_labels),</span>
-<span id="cb33-50"><a href="#cb33-50" aria-hidden="true" tabindex="-1"></a>         <span class="at">DIST_OUTFLOW =</span> <span class="fu">distHaversine</span>(<span class="fu">cbind</span>(Longitude, Latitude), <span class="fu">cbind</span>(outflow_long, outflow_lat))) <span class="sc">%&gt;%</span></span>
-<span id="cb33-51"><a href="#cb33-51" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="at">DEPTH_BIN =</span> <span class="fu">case_when</span>(</span>
-<span id="cb33-52"><a href="#cb33-52" aria-hidden="true" tabindex="-1"></a>    Depth <span class="sc">&lt;=</span> <span class="dv">5</span> <span class="sc">~</span> <span class="st">"&lt; 5m"</span>,</span>
-<span id="cb33-53"><a href="#cb33-53" aria-hidden="true" tabindex="-1"></a>    Depth <span class="sc">&gt;</span> <span class="dv">5</span> <span class="sc">&amp;</span> Depth <span class="sc">&lt;=</span><span class="dv">25</span> <span class="sc">~</span> <span class="st">"5-25m"</span>,</span>
-<span id="cb33-54"><a href="#cb33-54" aria-hidden="true" tabindex="-1"></a>    Depth <span class="sc">&gt;</span> <span class="dv">25</span> <span class="sc">&amp;</span> Depth <span class="sc">&lt;=</span><span class="dv">60</span> <span class="sc">~</span> <span class="st">"25-60m"</span>,</span>
-<span id="cb33-55"><a href="#cb33-55" aria-hidden="true" tabindex="-1"></a>    Depth <span class="sc">&gt;</span> <span class="dv">60</span> <span class="sc">&amp;</span> Depth <span class="sc">&lt;=</span><span class="dv">270</span> <span class="sc">~</span> <span class="st">"60-270m"</span>,</span>
-<span id="cb33-56"><a href="#cb33-56" aria-hidden="true" tabindex="-1"></a>    Depth <span class="sc">&gt;</span> <span class="dv">270</span> <span class="sc">&amp;</span> Depth <span class="sc">&lt;=</span><span class="dv">400</span> <span class="sc">~</span> <span class="st">"270-400m"</span>,</span>
-<span id="cb33-57"><a href="#cb33-57" aria-hidden="true" tabindex="-1"></a>    Depth <span class="sc">&gt;</span> <span class="dv">400</span> <span class="sc">&amp;</span> Depth <span class="sc">&lt;=</span><span class="dv">800</span> <span class="sc">~</span> <span class="st">"400-800m"</span>,</span>
-<span id="cb33-58"><a href="#cb33-58" aria-hidden="true" tabindex="-1"></a>    Depth <span class="sc">&gt;</span> <span class="dv">800</span> <span class="sc">&amp;</span> Depth <span class="sc">&lt;=</span><span class="dv">1200</span> <span class="sc">~</span> <span class="st">"800-1200m"</span>,</span>
-<span id="cb33-59"><a href="#cb33-59" aria-hidden="true" tabindex="-1"></a>    Depth <span class="sc">&gt;</span> <span class="dv">1200</span> <span class="sc">&amp;</span> Depth <span class="sc">&lt;=</span><span class="dv">2000</span> <span class="sc">~</span> <span class="st">"1200-2000m"</span>,</span>
-<span id="cb33-60"><a href="#cb33-60" aria-hidden="true" tabindex="-1"></a>    Depth <span class="sc">&gt;</span> <span class="dv">2000</span> <span class="sc">&amp;</span> Depth <span class="sc">&lt;=</span><span class="dv">3000</span> <span class="sc">~</span> <span class="st">"2000-3000m"</span>,</span>
-<span id="cb33-61"><a href="#cb33-61" aria-hidden="true" tabindex="-1"></a>  ))</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<span id="cb33-21"><a href="#cb33-21" aria-hidden="true" tabindex="-1"></a>  <span class="co"># Flask S106 (S8_N1) added manually - TA entered in mol/kg to match TA_Final.</span></span>
+<span id="cb33-22"><a href="#cb33-22" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="fu">across</span>(<span class="fu">c</span>(DIC, pH, TA), as.character),</span>
+<span id="cb33-23"><a href="#cb33-23" aria-hidden="true" tabindex="-1"></a>         <span class="at">DIC =</span> <span class="fu">if_else</span>(Station <span class="sc">==</span> <span class="dv">8</span> <span class="sc">&amp;</span> <span class="fu">as.integer</span>(Niskin) <span class="sc">==</span> <span class="dv">1</span>, <span class="st">"2199.959"</span>, DIC),</span>
+<span id="cb33-24"><a href="#cb33-24" aria-hidden="true" tabindex="-1"></a>         <span class="at">pH  =</span> <span class="fu">if_else</span>(Station <span class="sc">==</span> <span class="dv">8</span> <span class="sc">&amp;</span> <span class="fu">as.integer</span>(Niskin) <span class="sc">==</span> <span class="dv">1</span>, <span class="st">"7.6924"</span>, pH),</span>
+<span id="cb33-25"><a href="#cb33-25" aria-hidden="true" tabindex="-1"></a>         <span class="at">TA  =</span> <span class="fu">if_else</span>(Station <span class="sc">==</span> <span class="dv">8</span> <span class="sc">&amp;</span> <span class="fu">as.integer</span>(Niskin) <span class="sc">==</span> <span class="dv">1</span>, <span class="st">"0.002360093"</span>, TA)) <span class="sc">%&gt;%</span></span>
+<span id="cb33-26"><a href="#cb33-26" aria-hidden="true" tabindex="-1"></a>  <span class="fu">left_join</span>(cellcounts <span class="sc">%&gt;%</span> <span class="fu">select</span>(Station, Niskin, <span class="at">Prok_count =</span> <span class="st">`</span><span class="at">prok.count</span><span class="st">`</span>)) <span class="sc">%&gt;%</span></span>
+<span id="cb33-27"><a href="#cb33-27" aria-hidden="true" tabindex="-1"></a>  <span class="co"># separate_longer_delim(c(NO3, PO4, SIL, NO2, NH4), delim = " / ") %&gt;%</span></span>
+<span id="cb33-28"><a href="#cb33-28" aria-hidden="true" tabindex="-1"></a>  <span class="fu">pivot_longer</span>(<span class="at">cols =</span> <span class="fu">c</span>(Temperature, Salinity, Oxygen_CTD, NO3, PO4, SIL, NO2, NH4, Prok_count, DIC, TA, pH), <span class="at">names_to =</span> <span class="st">"ENV_VARIABLE"</span>, <span class="at">values_to =</span> <span class="st">"VALUE"</span>, <span class="at">values_drop_na =</span> <span class="cn">TRUE</span>, <span class="at">values_transform =</span> as.numeric) <span class="sc">%&gt;%</span></span>
+<span id="cb33-29"><a href="#cb33-29" aria-hidden="true" tabindex="-1"></a>  <span class="fu">group_by</span>(Station, Niskin, Depth, Latitude, Longitude, Pressure, Date, Time_UTC, ENV_VARIABLE) <span class="sc">%&gt;%</span></span>
+<span id="cb33-30"><a href="#cb33-30" aria-hidden="true" tabindex="-1"></a>    <span class="fu">summarise</span>(<span class="at">value =</span> <span class="fu">mean</span>(VALUE)) <span class="sc">%&gt;%</span></span>
+<span id="cb33-31"><a href="#cb33-31" aria-hidden="true" tabindex="-1"></a>  <span class="fu">ungroup</span>() <span class="sc">%&gt;%</span></span>
+<span id="cb33-32"><a href="#cb33-32" aria-hidden="true" tabindex="-1"></a>  <span class="co"># TA_Final is reported in mol/kg; convert to µmol/kg to match DIC</span></span>
+<span id="cb33-33"><a href="#cb33-33" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="at">value =</span> <span class="fu">if_else</span>(ENV_VARIABLE <span class="sc">==</span> <span class="st">"TA"</span>, value <span class="sc">*</span> <span class="fl">1e6</span>, value)) <span class="sc">%&gt;%</span></span>
+<span id="cb33-34"><a href="#cb33-34" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="at">DATE_GMT =</span> <span class="fu">mdy</span>(Date),</span>
+<span id="cb33-35"><a href="#cb33-35" aria-hidden="true" tabindex="-1"></a>         <span class="at">TIME_GMT =</span> <span class="fu">format</span>(<span class="fu">strptime</span>(Time_UTC, <span class="st">"%H:%M:%S"</span>), <span class="st">"%H:%M:%S"</span>)) <span class="sc">%&gt;%</span></span>
+<span id="cb33-36"><a href="#cb33-36" aria-hidden="true" tabindex="-1"></a>  <span class="co"># Use glue to combine</span></span>
+<span id="cb33-37"><a href="#cb33-37" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="at">datetime_string =</span> <span class="fu">str_glue</span>(<span class="st">"{DATE_GMT} {TIME_GMT}"</span>),</span>
+<span id="cb33-38"><a href="#cb33-38" aria-hidden="true" tabindex="-1"></a>    <span class="co"># Parse the combined string using ymd_hms() keep in GMT time.</span></span>
+<span id="cb33-39"><a href="#cb33-39" aria-hidden="true" tabindex="-1"></a>    <span class="at">datetime =</span> <span class="fu">ymd_hms</span>(datetime_string, <span class="at">tz =</span> <span class="st">"GMT"</span>)) <span class="sc">%&gt;%</span> </span>
+<span id="cb33-40"><a href="#cb33-40" aria-hidden="true" tabindex="-1"></a>  <span class="co"># Create new column with a new time zone</span></span>
+<span id="cb33-41"><a href="#cb33-41" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="at">datetime_cst =</span> <span class="fu">with_tz</span>(datetime, <span class="at">tzone =</span> <span class="st">"US/Central"</span>)) <span class="sc">%&gt;%</span> </span>
+<span id="cb33-42"><a href="#cb33-42" aria-hidden="true" tabindex="-1"></a>  <span class="co"># Add sunrise</span></span>
+<span id="cb33-43"><a href="#cb33-43" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="at">SUNRISE =</span> <span class="fu">sunrise_set_newcol</span>(Latitude, <span class="sc">-</span>Longitude, </span>
+<span id="cb33-44"><a href="#cb33-44" aria-hidden="true" tabindex="-1"></a>                                      datetime_cst, <span class="at">direction =</span> <span class="st">"sunrise"</span>),</span>
+<span id="cb33-45"><a href="#cb33-45" aria-hidden="true" tabindex="-1"></a>         <span class="at">SUNSET =</span> <span class="fu">sunrise_set_newcol</span>(Latitude, <span class="sc">-</span>Longitude,</span>
+<span id="cb33-46"><a href="#cb33-46" aria-hidden="true" tabindex="-1"></a>                                      datetime_cst, <span class="at">direction =</span> <span class="st">"sunset"</span>),</span>
+<span id="cb33-47"><a href="#cb33-47" aria-hidden="true" tabindex="-1"></a>         <span class="at">DAYTIME_INT =</span> <span class="fu">interval</span>(<span class="fu">ymd_hms</span>(SUNRISE), <span class="fu">ymd_hms</span>(SUNSET)),</span>
+<span id="cb33-48"><a href="#cb33-48" aria-hidden="true" tabindex="-1"></a>         <span class="at">DAY_NIGHT =</span> <span class="fu">case_when</span>(</span>
+<span id="cb33-49"><a href="#cb33-49" aria-hidden="true" tabindex="-1"></a>           <span class="fu">ymd_hms</span>(datetime_cst) <span class="sc">%within%</span> DAYTIME_INT <span class="sc">~</span> <span class="st">"Day"</span>,</span>
+<span id="cb33-50"><a href="#cb33-50" aria-hidden="true" tabindex="-1"></a>           <span class="cn">TRUE</span> <span class="sc">~</span> <span class="st">"Night"</span></span>
+<span id="cb33-51"><a href="#cb33-51" aria-hidden="true" tabindex="-1"></a>         )) <span class="sc">%&gt;%</span> </span>
+<span id="cb33-52"><a href="#cb33-52" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="at">HR_OF_DAY =</span> <span class="fu">hour</span>(datetime_cst)) <span class="sc">%&gt;%</span> </span>
+<span id="cb33-53"><a href="#cb33-53" aria-hidden="true" tabindex="-1"></a>  <span class="fu">select</span>(<span class="sc">-</span>DAYTIME_INT, <span class="sc">-</span>datetime_string, <span class="sc">-</span>datetime) <span class="sc">%&gt;%</span> </span>
+<span id="cb33-54"><a href="#cb33-54" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="at">stn =</span> <span class="fu">paste</span>(<span class="st">"S"</span>, Station, <span class="at">sep =</span> <span class="st">""</span>)) <span class="sc">%&gt;%</span> </span>
+<span id="cb33-55"><a href="#cb33-55" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="at">STN_ORDER =</span> <span class="fu">factor</span>(stn, <span class="at">levels =</span> offshore_on_shore_order),</span>
+<span id="cb33-56"><a href="#cb33-56" aria-hidden="true" tabindex="-1"></a>         <span class="at">TRANSECT =</span> <span class="fu">factor</span>(stn, <span class="at">levels =</span> offshore_on_shore_order, <span class="at">labels =</span> transect_labels),</span>
+<span id="cb33-57"><a href="#cb33-57" aria-hidden="true" tabindex="-1"></a>         <span class="at">DIST_OUTFLOW =</span> <span class="fu">distHaversine</span>(<span class="fu">cbind</span>(Longitude, Latitude), <span class="fu">cbind</span>(outflow_long, outflow_lat))) <span class="sc">%&gt;%</span></span>
+<span id="cb33-58"><a href="#cb33-58" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="at">DEPTH_BIN =</span> <span class="fu">case_when</span>(</span>
+<span id="cb33-59"><a href="#cb33-59" aria-hidden="true" tabindex="-1"></a>    Depth <span class="sc">&lt;=</span> <span class="dv">5</span> <span class="sc">~</span> <span class="st">"&lt; 5m"</span>,</span>
+<span id="cb33-60"><a href="#cb33-60" aria-hidden="true" tabindex="-1"></a>    Depth <span class="sc">&gt;</span> <span class="dv">5</span> <span class="sc">&amp;</span> Depth <span class="sc">&lt;=</span><span class="dv">25</span> <span class="sc">~</span> <span class="st">"5-25m"</span>,</span>
+<span id="cb33-61"><a href="#cb33-61" aria-hidden="true" tabindex="-1"></a>    Depth <span class="sc">&gt;</span> <span class="dv">25</span> <span class="sc">&amp;</span> Depth <span class="sc">&lt;=</span><span class="dv">60</span> <span class="sc">~</span> <span class="st">"25-60m"</span>,</span>
+<span id="cb33-62"><a href="#cb33-62" aria-hidden="true" tabindex="-1"></a>    Depth <span class="sc">&gt;</span> <span class="dv">60</span> <span class="sc">&amp;</span> Depth <span class="sc">&lt;=</span><span class="dv">270</span> <span class="sc">~</span> <span class="st">"60-270m"</span>,</span>
+<span id="cb33-63"><a href="#cb33-63" aria-hidden="true" tabindex="-1"></a>    Depth <span class="sc">&gt;</span> <span class="dv">270</span> <span class="sc">&amp;</span> Depth <span class="sc">&lt;=</span><span class="dv">400</span> <span class="sc">~</span> <span class="st">"270-400m"</span>,</span>
+<span id="cb33-64"><a href="#cb33-64" aria-hidden="true" tabindex="-1"></a>    Depth <span class="sc">&gt;</span> <span class="dv">400</span> <span class="sc">&amp;</span> Depth <span class="sc">&lt;=</span><span class="dv">800</span> <span class="sc">~</span> <span class="st">"400-800m"</span>,</span>
+<span id="cb33-65"><a href="#cb33-65" aria-hidden="true" tabindex="-1"></a>    Depth <span class="sc">&gt;</span> <span class="dv">800</span> <span class="sc">&amp;</span> Depth <span class="sc">&lt;=</span><span class="dv">1200</span> <span class="sc">~</span> <span class="st">"800-1200m"</span>,</span>
+<span id="cb33-66"><a href="#cb33-66" aria-hidden="true" tabindex="-1"></a>    Depth <span class="sc">&gt;</span> <span class="dv">1200</span> <span class="sc">&amp;</span> Depth <span class="sc">&lt;=</span><span class="dv">2000</span> <span class="sc">~</span> <span class="st">"1200-2000m"</span>,</span>
+<span id="cb33-67"><a href="#cb33-67" aria-hidden="true" tabindex="-1"></a>    Depth <span class="sc">&gt;</span> <span class="dv">2000</span> <span class="sc">&amp;</span> Depth <span class="sc">&lt;=</span><span class="dv">3000</span> <span class="sc">~</span> <span class="st">"2000-3000m"</span>,</span>
+<span id="cb33-68"><a href="#cb33-68" aria-hidden="true" tabindex="-1"></a>  ))</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
 <p>Where <code>HR_OF_DAY</code> 19 is at sunset and 6 is at sunrise for this study.</p>
 <div class="cell">
@@ -666,7 +678,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <div class="cell">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb37"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb37-1"><a href="#cb37-1" aria-hidden="true" tabindex="-1"></a><span class="co"># head(asv_long_cleaned)</span></span>
 <span id="cb37-2"><a href="#cb37-2" aria-hidden="true" tabindex="-1"></a>asv_long_cleaned_mod <span class="ot">&lt;-</span> asv_long_cleaned <span class="sc">%&gt;%</span></span>
-<span id="cb37-3"><a href="#cb37-3" aria-hidden="true" tabindex="-1"></a>  <span class="fu">separate</span>(SAMPLES, <span class="at">into =</span> <span class="fu">c</span>(<span class="st">"gom"</span>, <span class="st">"STATION"</span>, <span class="st">"NISKIN"</span>, <span class="st">"extra"</span>), <span class="at">sep =</span> <span class="st">"_"</span>) <span class="sc">%&gt;%</span></span>
+<span id="cb37-3"><a href="#cb37-3" aria-hidden="true" tabindex="-1"></a>  <span class="fu">separate</span>(SAMPLES, <span class="at">into =</span> <span class="fu">c</span>(<span class="st">"gom"</span>, <span class="st">"STATION"</span>, <span class="st">"NISKIN"</span>, <span class="st">"extra"</span>), <span class="at">sep =</span> <span class="st">"_"</span>, <span class="at">remove =</span> <span class="cn">FALSE</span>) <span class="sc">%&gt;%</span></span>
 <span id="cb37-4"><a href="#cb37-4" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="at">Station =</span> <span class="fu">as.integer</span>(<span class="fu">str_remove</span>(STATION, <span class="st">"S"</span>)),</span>
 <span id="cb37-5"><a href="#cb37-5" aria-hidden="true" tabindex="-1"></a>         <span class="at">Niskin =</span> <span class="fu">as.integer</span>(<span class="fu">str_remove</span>(NISKIN, <span class="st">"N"</span>))) <span class="sc">%&gt;%</span></span>
 <span id="cb37-6"><a href="#cb37-6" aria-hidden="true" tabindex="-1"></a>  <span class="fu">unite</span>(STN_NISKIN, STATION, NISKIN, <span class="at">sep =</span> <span class="st">"_"</span>) <span class="sc">%&gt;%</span></span>
@@ -726,31 +738,33 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb41"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb41-1"><a href="#cb41-1" aria-hidden="true" tabindex="-1"></a>asv_long_wtax <span class="ot">&lt;-</span> asv_long_cleaned_mod <span class="sc">%&gt;%</span></span>
 <span id="cb41-2"><a href="#cb41-2" aria-hidden="true" tabindex="-1"></a>  <span class="fu">filter</span>(Domain <span class="sc">==</span> <span class="st">"Eukaryota"</span>) <span class="sc">%&gt;%</span></span>
 <span id="cb41-3"><a href="#cb41-3" aria-hidden="true" tabindex="-1"></a>  <span class="fu">filter</span>(Supergroup <span class="sc">!=</span> <span class="st">"nucl"</span>) <span class="sc">%&gt;%</span></span>
-<span id="cb41-4"><a href="#cb41-4" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="at">DIVISION =</span> <span class="fu">case_when</span>(</span>
-<span id="cb41-5"><a href="#cb41-5" aria-hidden="true" tabindex="-1"></a>    Subdivision <span class="sc">==</span> <span class="st">"X"</span> <span class="sc">~</span> <span class="st">"Unannotated"</span>,</span>
-<span id="cb41-6"><a href="#cb41-6" aria-hidden="true" tabindex="-1"></a>    <span class="fu">is.na</span>(Subdivision) <span class="sc">~</span> <span class="st">"Unannotated"</span>,</span>
-<span id="cb41-7"><a href="#cb41-7" aria-hidden="true" tabindex="-1"></a>    <span class="cn">TRUE</span> <span class="sc">~</span> Subdivision</span>
-<span id="cb41-8"><a href="#cb41-8" aria-hidden="true" tabindex="-1"></a>  )) <span class="sc">%&gt;%</span></span>
-<span id="cb41-9"><a href="#cb41-9" aria-hidden="true" tabindex="-1"></a>  <span class="co"># Goal is to combine Subdivision-Class</span></span>
-<span id="cb41-10"><a href="#cb41-10" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="at">SUPERGROUP_CLASS =</span> <span class="fu">case_when</span>(</span>
-<span id="cb41-11"><a href="#cb41-11" aria-hidden="true" tabindex="-1"></a>    <span class="do">## High level NAs at the supergroup and division level</span></span>
-<span id="cb41-12"><a href="#cb41-12" aria-hidden="true" tabindex="-1"></a>    (<span class="fu">is.na</span>(Division) <span class="sc">&amp;</span> <span class="sc">!</span><span class="fu">is.na</span>(Supergroup)) <span class="sc">~</span> <span class="fu">paste</span>(Supergroup, <span class="st">"Unannotated"</span>, <span class="at">sep =</span> <span class="st">"-"</span>),</span>
-<span id="cb41-13"><a href="#cb41-13" aria-hidden="true" tabindex="-1"></a>    (<span class="fu">is.na</span>(Division) <span class="sc">&amp;</span> <span class="fu">is.na</span>(Supergroup)) <span class="sc">~</span> <span class="st">"Eukaryote-Unannotated"</span>,</span>
-<span id="cb41-14"><a href="#cb41-14" aria-hidden="true" tabindex="-1"></a>    (<span class="fu">is.na</span>(Subdivision)) <span class="sc">~</span> <span class="fu">paste</span>(Supergroup, <span class="st">"Unannotated"</span>, <span class="at">sep =</span> <span class="st">"-"</span>),</span>
-<span id="cb41-15"><a href="#cb41-15" aria-hidden="true" tabindex="-1"></a>    (<span class="fu">is.na</span>(Class) <span class="sc">&amp;</span> <span class="sc">!</span><span class="fu">is.na</span>(Subdivision)) <span class="sc">~</span> <span class="fu">paste</span>(Subdivision, <span class="st">"Unannotated"</span>, <span class="at">sep =</span> <span class="st">"-"</span>),</span>
-<span id="cb41-16"><a href="#cb41-16" aria-hidden="true" tabindex="-1"></a>    <span class="co">#</span></span>
-<span id="cb41-17"><a href="#cb41-17" aria-hidden="true" tabindex="-1"></a>    (Subdivision <span class="sc">==</span> <span class="st">"X"</span>) <span class="sc">~</span> <span class="fu">paste</span>(Division, <span class="st">"Unannotated"</span>, <span class="at">sep =</span> <span class="st">"-"</span>),</span>
-<span id="cb41-18"><a href="#cb41-18" aria-hidden="true" tabindex="-1"></a>    (Class <span class="sc">==</span> <span class="st">"X"</span>) <span class="sc">~</span> <span class="fu">paste</span>(Subdivision, <span class="st">"Unannotated"</span>, <span class="at">sep =</span> <span class="st">"-"</span>),</span>
-<span id="cb41-19"><a href="#cb41-19" aria-hidden="true" tabindex="-1"></a>    <span class="cn">TRUE</span> <span class="sc">~</span> <span class="fu">paste</span>(Subdivision, Class, <span class="at">sep =</span> <span class="st">"-"</span>))) <span class="sc">%&gt;%</span></span>
-<span id="cb41-20"><a href="#cb41-20" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="at">Supergroup_simplified =</span> <span class="fu">case_when</span>(</span>
-<span id="cb41-21"><a href="#cb41-21" aria-hidden="true" tabindex="-1"></a>    Supergroup <span class="sc">==</span> <span class="st">"TSAR"</span> <span class="sc">~</span> <span class="fu">paste</span>(<span class="st">"TSAR"</span>, Subdivision, <span class="at">sep =</span> <span class="st">"-"</span>),</span>
-<span id="cb41-22"><a href="#cb41-22" aria-hidden="true" tabindex="-1"></a>    Supergroup <span class="sc">==</span> <span class="st">"Obazoa"</span> <span class="sc">~</span> <span class="fu">paste</span>(<span class="st">"Obazoa"</span>, DIVISION, <span class="at">sep =</span> <span class="st">"-"</span>),</span>
-<span id="cb41-23"><a href="#cb41-23" aria-hidden="true" tabindex="-1"></a>    <span class="cn">TRUE</span> <span class="sc">~</span> Supergroup</span>
-<span id="cb41-24"><a href="#cb41-24" aria-hidden="true" tabindex="-1"></a>  ))</span>
-<span id="cb41-25"><a href="#cb41-25" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb41-26"><a href="#cb41-26" aria-hidden="true" tabindex="-1"></a><span class="co"># head(asv_long_wtax)</span></span>
-<span id="cb41-27"><a href="#cb41-27" aria-hidden="true" tabindex="-1"></a>tax_key <span class="ot">&lt;-</span> asv_long_wtax <span class="sc">%&gt;%</span></span>
-<span id="cb41-28"><a href="#cb41-28" aria-hidden="true" tabindex="-1"></a>  <span class="fu">select</span>(FeatureID, Taxon, Supergroup, Division, Subdivision, Class, Order, Family, Genus, Species) <span class="sc">%&gt;%</span> <span class="fu">distinct</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<span id="cb41-4"><a href="#cb41-4" aria-hidden="true" tabindex="-1"></a>  <span class="co"># Remove animals, fungi and choanoflagellates; is.na() keeps ASVs with no Division assigned</span></span>
+<span id="cb41-5"><a href="#cb41-5" aria-hidden="true" tabindex="-1"></a>  <span class="fu">filter</span>(<span class="fu">is.na</span>(Division) <span class="sc">|</span> Division <span class="sc">!=</span> <span class="st">"Opisthokonta"</span>) <span class="sc">%&gt;%</span></span>
+<span id="cb41-6"><a href="#cb41-6" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="at">DIVISION =</span> <span class="fu">case_when</span>(</span>
+<span id="cb41-7"><a href="#cb41-7" aria-hidden="true" tabindex="-1"></a>    Subdivision <span class="sc">==</span> <span class="st">"X"</span> <span class="sc">~</span> <span class="st">"Unannotated"</span>,</span>
+<span id="cb41-8"><a href="#cb41-8" aria-hidden="true" tabindex="-1"></a>    <span class="fu">is.na</span>(Subdivision) <span class="sc">~</span> <span class="st">"Unannotated"</span>,</span>
+<span id="cb41-9"><a href="#cb41-9" aria-hidden="true" tabindex="-1"></a>    <span class="cn">TRUE</span> <span class="sc">~</span> Subdivision</span>
+<span id="cb41-10"><a href="#cb41-10" aria-hidden="true" tabindex="-1"></a>  )) <span class="sc">%&gt;%</span></span>
+<span id="cb41-11"><a href="#cb41-11" aria-hidden="true" tabindex="-1"></a>  <span class="co"># Goal is to combine Subdivision-Class</span></span>
+<span id="cb41-12"><a href="#cb41-12" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="at">SUPERGROUP_CLASS =</span> <span class="fu">case_when</span>(</span>
+<span id="cb41-13"><a href="#cb41-13" aria-hidden="true" tabindex="-1"></a>    <span class="do">## High level NAs at the supergroup and division level</span></span>
+<span id="cb41-14"><a href="#cb41-14" aria-hidden="true" tabindex="-1"></a>    (<span class="fu">is.na</span>(Division) <span class="sc">&amp;</span> <span class="sc">!</span><span class="fu">is.na</span>(Supergroup)) <span class="sc">~</span> <span class="fu">paste</span>(Supergroup, <span class="st">"Unannotated"</span>, <span class="at">sep =</span> <span class="st">"-"</span>),</span>
+<span id="cb41-15"><a href="#cb41-15" aria-hidden="true" tabindex="-1"></a>    (<span class="fu">is.na</span>(Division) <span class="sc">&amp;</span> <span class="fu">is.na</span>(Supergroup)) <span class="sc">~</span> <span class="st">"Eukaryote-Unannotated"</span>,</span>
+<span id="cb41-16"><a href="#cb41-16" aria-hidden="true" tabindex="-1"></a>    (<span class="fu">is.na</span>(Subdivision)) <span class="sc">~</span> <span class="fu">paste</span>(Supergroup, <span class="st">"Unannotated"</span>, <span class="at">sep =</span> <span class="st">"-"</span>),</span>
+<span id="cb41-17"><a href="#cb41-17" aria-hidden="true" tabindex="-1"></a>    (<span class="fu">is.na</span>(Class) <span class="sc">&amp;</span> <span class="sc">!</span><span class="fu">is.na</span>(Subdivision)) <span class="sc">~</span> <span class="fu">paste</span>(Subdivision, <span class="st">"Unannotated"</span>, <span class="at">sep =</span> <span class="st">"-"</span>),</span>
+<span id="cb41-18"><a href="#cb41-18" aria-hidden="true" tabindex="-1"></a>    <span class="co">#</span></span>
+<span id="cb41-19"><a href="#cb41-19" aria-hidden="true" tabindex="-1"></a>    (Subdivision <span class="sc">==</span> <span class="st">"X"</span>) <span class="sc">~</span> <span class="fu">paste</span>(Division, <span class="st">"Unannotated"</span>, <span class="at">sep =</span> <span class="st">"-"</span>),</span>
+<span id="cb41-20"><a href="#cb41-20" aria-hidden="true" tabindex="-1"></a>    (Class <span class="sc">==</span> <span class="st">"X"</span>) <span class="sc">~</span> <span class="fu">paste</span>(Subdivision, <span class="st">"Unannotated"</span>, <span class="at">sep =</span> <span class="st">"-"</span>),</span>
+<span id="cb41-21"><a href="#cb41-21" aria-hidden="true" tabindex="-1"></a>    <span class="cn">TRUE</span> <span class="sc">~</span> <span class="fu">paste</span>(Subdivision, Class, <span class="at">sep =</span> <span class="st">"-"</span>))) <span class="sc">%&gt;%</span></span>
+<span id="cb41-22"><a href="#cb41-22" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="at">Supergroup_simplified =</span> <span class="fu">case_when</span>(</span>
+<span id="cb41-23"><a href="#cb41-23" aria-hidden="true" tabindex="-1"></a>    Supergroup <span class="sc">==</span> <span class="st">"TSAR"</span> <span class="sc">~</span> <span class="fu">paste</span>(<span class="st">"TSAR"</span>, Subdivision, <span class="at">sep =</span> <span class="st">"-"</span>),</span>
+<span id="cb41-24"><a href="#cb41-24" aria-hidden="true" tabindex="-1"></a>    Supergroup <span class="sc">==</span> <span class="st">"Obazoa"</span> <span class="sc">~</span> <span class="fu">paste</span>(<span class="st">"Obazoa"</span>, DIVISION, <span class="at">sep =</span> <span class="st">"-"</span>),</span>
+<span id="cb41-25"><a href="#cb41-25" aria-hidden="true" tabindex="-1"></a>    <span class="cn">TRUE</span> <span class="sc">~</span> Supergroup</span>
+<span id="cb41-26"><a href="#cb41-26" aria-hidden="true" tabindex="-1"></a>  ))</span>
+<span id="cb41-27"><a href="#cb41-27" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb41-28"><a href="#cb41-28" aria-hidden="true" tabindex="-1"></a><span class="co"># head(asv_long_wtax)</span></span>
+<span id="cb41-29"><a href="#cb41-29" aria-hidden="true" tabindex="-1"></a>tax_key <span class="ot">&lt;-</span> asv_long_wtax <span class="sc">%&gt;%</span></span>
+<span id="cb41-30"><a href="#cb41-30" aria-hidden="true" tabindex="-1"></a>  <span class="fu">select</span>(FeatureID, Taxon, Supergroup, Division, Subdivision, Class, Order, Family, Genus, Species) <span class="sc">%&gt;%</span> <span class="fu">distinct</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
 <section id="stats-on-what-was-removed" class="level3" data-number="5.0.1">
 <h3 data-number="5.0.1" class="anchored" data-anchor-id="stats-on-what-was-removed"><span class="header-section-number">5.0.1</span> Stats on what was removed</h3>
@@ -771,18 +785,24 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <div class="cell">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb43"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb43-1"><a href="#cb43-1" aria-hidden="true" tabindex="-1"></a><span class="fu">head</span>(asv_long_wtax)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
+<p>Number of replicate files per sample (most have 2; some have 1 or 4). Files with and without <code>_orig</code> in the name are <strong>technical</strong> replicates. <code>REP1</code> and <code>REP2</code> are <strong>biological</strong> replicates; only S2_N6 and S2_N11 have both, with two technical files each. Because those files are balanced, averaging all four at once gives the same values as averaging the technical files first and then the biological replicates. Below, sums across replicates, then divide by the replicates the sample actually has, so an ASV missing from one replicate counts as 0 there (not ignored).</p>
 <div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb44"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb44-1"><a href="#cb44-1" aria-hidden="true" tabindex="-1"></a>asv_long_avg_wtax <span class="ot">&lt;-</span> asv_long_wtax <span class="sc">%&gt;%</span></span>
-<span id="cb44-2"><a href="#cb44-2" aria-hidden="true" tabindex="-1"></a><span class="co">#   # First average ASV sequence count across replicates</span></span>
-<span id="cb44-3"><a href="#cb44-3" aria-hidden="true" tabindex="-1"></a>  <span class="fu">group_by</span>(FeatureID, Taxon, </span>
-<span id="cb44-4"><a href="#cb44-4" aria-hidden="true" tabindex="-1"></a>           DIVISION, SUPERGROUP_CLASS, Supergroup_simplified, </span>
-<span id="cb44-5"><a href="#cb44-5" aria-hidden="true" tabindex="-1"></a>           Supergroup, Division, Subdivision, Class, Order, Family, Genus, Species,</span>
-<span id="cb44-6"><a href="#cb44-6" aria-hidden="true" tabindex="-1"></a>           STN_NISKIN) <span class="sc">%&gt;%</span></span>
-<span id="cb44-7"><a href="#cb44-7" aria-hidden="true" tabindex="-1"></a>  <span class="fu">summarise</span>(<span class="at">MEAN_REPS_seq =</span> <span class="fu">mean</span>(SEQUENCE_COUNT)) <span class="sc">%&gt;%</span></span>
-<span id="cb44-8"><a href="#cb44-8" aria-hidden="true" tabindex="-1"></a>  <span class="fu">ungroup</span>()</span>
-<span id="cb44-9"><a href="#cb44-9" aria-hidden="true" tabindex="-1"></a><span class="fu">length</span>(<span class="fu">unique</span>(asv_long_avg_wtax<span class="sc">$</span>FeatureID))</span>
-<span id="cb44-10"><a href="#cb44-10" aria-hidden="true" tabindex="-1"></a><span class="co"># sum(asv_long_avg_wtax$MEAN_REPS_seq)</span></span>
-<span id="cb44-11"><a href="#cb44-11" aria-hidden="true" tabindex="-1"></a><span class="co"># unique(asv_long_avg_wtax$STN_NISKIN)</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb44"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb44-1"><a href="#cb44-1" aria-hidden="true" tabindex="-1"></a>n_reps <span class="ot">&lt;-</span> asv_long_cleaned_mod <span class="sc">%&gt;%</span></span>
+<span id="cb44-2"><a href="#cb44-2" aria-hidden="true" tabindex="-1"></a>  <span class="fu">distinct</span>(STN_NISKIN, SAMPLES) <span class="sc">%&gt;%</span></span>
+<span id="cb44-3"><a href="#cb44-3" aria-hidden="true" tabindex="-1"></a>  <span class="fu">count</span>(STN_NISKIN, <span class="at">name =</span> <span class="st">"N_REPS"</span>)</span>
+<span id="cb44-4"><a href="#cb44-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb44-5"><a href="#cb44-5" aria-hidden="true" tabindex="-1"></a>asv_long_avg_wtax <span class="ot">&lt;-</span> asv_long_wtax <span class="sc">%&gt;%</span></span>
+<span id="cb44-6"><a href="#cb44-6" aria-hidden="true" tabindex="-1"></a>  <span class="fu">group_by</span>(FeatureID, Taxon,</span>
+<span id="cb44-7"><a href="#cb44-7" aria-hidden="true" tabindex="-1"></a>           DIVISION, SUPERGROUP_CLASS, Supergroup_simplified,</span>
+<span id="cb44-8"><a href="#cb44-8" aria-hidden="true" tabindex="-1"></a>           Supergroup, Division, Subdivision, Class, Order, Family, Genus, Species,</span>
+<span id="cb44-9"><a href="#cb44-9" aria-hidden="true" tabindex="-1"></a>           STN_NISKIN) <span class="sc">%&gt;%</span></span>
+<span id="cb44-10"><a href="#cb44-10" aria-hidden="true" tabindex="-1"></a>  <span class="fu">summarise</span>(<span class="at">SUM_REPS_seq =</span> <span class="fu">sum</span>(SEQUENCE_COUNT), <span class="at">.groups =</span> <span class="st">"drop"</span>) <span class="sc">%&gt;%</span></span>
+<span id="cb44-11"><a href="#cb44-11" aria-hidden="true" tabindex="-1"></a>  <span class="fu">left_join</span>(n_reps, <span class="at">by =</span> <span class="st">"STN_NISKIN"</span>) <span class="sc">%&gt;%</span></span>
+<span id="cb44-12"><a href="#cb44-12" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="at">MEAN_REPS_seq =</span> SUM_REPS_seq <span class="sc">/</span> N_REPS) <span class="sc">%&gt;%</span></span>
+<span id="cb44-13"><a href="#cb44-13" aria-hidden="true" tabindex="-1"></a>  <span class="fu">select</span>(<span class="sc">-</span>SUM_REPS_seq, <span class="sc">-</span>N_REPS)</span>
+<span id="cb44-14"><a href="#cb44-14" aria-hidden="true" tabindex="-1"></a><span class="fu">length</span>(<span class="fu">unique</span>(asv_long_avg_wtax<span class="sc">$</span>FeatureID))</span>
+<span id="cb44-15"><a href="#cb44-15" aria-hidden="true" tabindex="-1"></a><span class="co"># sum(asv_long_avg_wtax$MEAN_REPS_seq)</span></span>
+<span id="cb44-16"><a href="#cb44-16" aria-hidden="true" tabindex="-1"></a><span class="co"># unique(asv_long_avg_wtax$STN_NISKIN)</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
 <section id="remove-asvs-with-too-low-sequences" class="level3" data-number="5.1.1">
 <h3 data-number="5.1.1" class="anchored" data-anchor-id="remove-asvs-with-too-low-sequences"><span class="header-section-number">5.1.1</span> Remove ASVs with too low sequences</h3>
@@ -790,27 +810,59 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb45"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb45-1"><a href="#cb45-1" aria-hidden="true" tabindex="-1"></a>asvs_total_seq <span class="ot">&lt;-</span> asv_long_avg_wtax <span class="sc">%&gt;%</span> </span>
 <span id="cb45-2"><a href="#cb45-2" aria-hidden="true" tabindex="-1"></a>  <span class="fu">group_by</span>(FeatureID) <span class="sc">%&gt;%</span> </span>
 <span id="cb45-3"><a href="#cb45-3" aria-hidden="true" tabindex="-1"></a>  <span class="fu">summarise</span>(<span class="at">SEQ_SUM =</span> <span class="fu">sum</span>(MEAN_REPS_seq)) <span class="sc">%&gt;%</span> </span>
-<span id="cb45-4"><a href="#cb45-4" aria-hidden="true" tabindex="-1"></a>  <span class="fu">filter</span>(SEQ_SUM <span class="sc">&gt;=</span> <span class="dv">100</span>)</span>
-<span id="cb45-5"><a href="#cb45-5" aria-hidden="true" tabindex="-1"></a><span class="fu">glimpse</span>(asvs_total_seq)</span>
-<span id="cb45-6"><a href="#cb45-6" aria-hidden="true" tabindex="-1"></a><span class="fu">length</span>(<span class="fu">unique</span>(asvs_total_seq<span class="sc">$</span>FeatureID))</span>
-<span id="cb45-7"><a href="#cb45-7" aria-hidden="true" tabindex="-1"></a><span class="fu">sum</span>(asvs_total_seq<span class="sc">$</span>SEQ_SUM)</span>
-<span id="cb45-8"><a href="#cb45-8" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb45-9"><a href="#cb45-9" aria-hidden="true" tabindex="-1"></a><span class="co"># Starting with 22 mill</span></span>
-<span id="cb45-10"><a href="#cb45-10" aria-hidden="true" tabindex="-1"></a><span class="co"># 38,262 ASVs</span></span>
-<span id="cb45-11"><a href="#cb45-11" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb45-12"><a href="#cb45-12" aria-hidden="true" tabindex="-1"></a>asvs_to_keep <span class="ot">&lt;-</span> <span class="fu">unique</span>(asvs_total_seq<span class="sc">$</span>FeatureID)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<span id="cb45-4"><a href="#cb45-4" aria-hidden="true" tabindex="-1"></a>  <span class="fu">filter</span>(SEQ_SUM <span class="sc">&gt;=</span> <span class="dv">50</span>) <span class="co"># Updated Dec 16</span></span>
+<span id="cb45-5"><a href="#cb45-5" aria-hidden="true" tabindex="-1"></a>  <span class="co"># filter(SEQ_SUM &gt;= 100)</span></span>
+<span id="cb45-6"><a href="#cb45-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb45-7"><a href="#cb45-7" aria-hidden="true" tabindex="-1"></a><span class="fu">glimpse</span>(asvs_total_seq)</span>
+<span id="cb45-8"><a href="#cb45-8" aria-hidden="true" tabindex="-1"></a><span class="fu">length</span>(<span class="fu">unique</span>(asvs_total_seq<span class="sc">$</span>FeatureID))</span>
+<span id="cb45-9"><a href="#cb45-9" aria-hidden="true" tabindex="-1"></a><span class="fu">sum</span>(asvs_total_seq<span class="sc">$</span>SEQ_SUM)</span>
+<span id="cb45-10"><a href="#cb45-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb45-11"><a href="#cb45-11" aria-hidden="true" tabindex="-1"></a><span class="co"># Starting with 14.3 mill (corrected replicate averaging, Opisthokonta removed)</span></span>
+<span id="cb45-12"><a href="#cb45-12" aria-hidden="true" tabindex="-1"></a><span class="co"># 34,639 ASVs</span></span>
+<span id="cb45-13"><a href="#cb45-13" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb45-14"><a href="#cb45-14" aria-hidden="true" tabindex="-1"></a>asvs_to_keep <span class="ot">&lt;-</span> <span class="fu">unique</span>(asvs_total_seq<span class="sc">$</span>FeatureID)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
-<p>Cleaned and averaged: 22 million sequences and 38,262 ASVs</p>
-<p>Filtered the whole dataset by ASVs that have more than 100 sequences total Leaving us with 21,865,501 total sequences. 10,563 ASVs</p>
+<p>Cleaned and averaged: 14,344,857 sequences and 34,639 ASVs</p>
+<p>Filtered the whole dataset by ASVs that have at least 50 sequences total (revised Dec 2026; previously more than 100). Leaving us with 14,024,886 total sequences. 10,486 ASVs</p>
 </section>
-<section id="rename-data-r-objects" class="level3" data-number="5.1.2">
-<h3 data-number="5.1.2" class="anchored" data-anchor-id="rename-data-r-objects"><span class="header-section-number">5.1.2</span> Rename data R objects</h3>
+<section id="supplementary-table-what-each-qc-step-removes" class="level3" data-number="5.1.2">
+<h3 data-number="5.1.2" class="anchored" data-anchor-id="supplementary-table-what-each-qc-step-removes"><span class="header-section-number">5.1.2</span> Supplementary table: what each QC step removes</h3>
+<p>ASVs and sequences remaining after each quality-control step (responds to R2’s request to show how much of the reduction is due to the abundance threshold). Steps 1-2 use numbers recorded earlier in this document; steps 3-6 are computed from the objects above.</p>
 <div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb46"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb46-1"><a href="#cb46-1" aria-hidden="true" tabindex="-1"></a>asv_long_avg_wtax_clean <span class="ot">&lt;-</span> asv_long_avg_wtax <span class="sc">%&gt;%</span> </span>
-<span id="cb46-2"><a href="#cb46-2" aria-hidden="true" tabindex="-1"></a>  <span class="fu">filter</span>(FeatureID <span class="sc">%in%</span> asvs_to_keep)</span>
-<span id="cb46-3"><a href="#cb46-3" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb46-4"><a href="#cb46-4" aria-hidden="true" tabindex="-1"></a>asv_long_wtax_clean <span class="ot">&lt;-</span> asv_long_wtax <span class="sc">%&gt;%</span> </span>
-<span id="cb46-5"><a href="#cb46-5" aria-hidden="true" tabindex="-1"></a>  <span class="fu">filter</span>(FeatureID <span class="sc">%in%</span> asvs_to_keep)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb46"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb46-1"><a href="#cb46-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Helper: number of ASVs and total sequences in a long-format table</span></span>
+<span id="cb46-2"><a href="#cb46-2" aria-hidden="true" tabindex="-1"></a>qc_summary <span class="ot">&lt;-</span> <span class="cf">function</span>(df, count_col) {</span>
+<span id="cb46-3"><a href="#cb46-3" aria-hidden="true" tabindex="-1"></a>  <span class="fu">tibble</span>(<span class="at">ASVs =</span> <span class="fu">n_distinct</span>(df<span class="sc">$</span>FeatureID),</span>
+<span id="cb46-4"><a href="#cb46-4" aria-hidden="true" tabindex="-1"></a>         <span class="at">Sequences =</span> <span class="fu">sum</span>(df[[count_col]]))</span>
+<span id="cb46-5"><a href="#cb46-5" aria-hidden="true" tabindex="-1"></a>}</span>
+<span id="cb46-6"><a href="#cb46-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-7"><a href="#cb46-7" aria-hidden="true" tabindex="-1"></a>qc_steps <span class="ot">&lt;-</span> <span class="fu">bind_rows</span>(</span>
+<span id="cb46-8"><a href="#cb46-8" aria-hidden="true" tabindex="-1"></a>  <span class="co"># Steps 1-2 recorded earlier in this document</span></span>
+<span id="cb46-9"><a href="#cb46-9" aria-hidden="true" tabindex="-1"></a>  <span class="fu">tibble</span>(<span class="at">Step =</span> <span class="st">"1. Raw DADA2 output"</span>, <span class="at">ASVs =</span> <span class="dv">61813</span>, <span class="at">Sequences =</span> <span class="dv">48463174</span>),</span>
+<span id="cb46-10"><a href="#cb46-10" aria-hidden="true" tabindex="-1"></a>  <span class="fu">tibble</span>(<span class="at">Step =</span> <span class="st">"2. After decontam (766 ASVs removed)"</span>, <span class="at">ASVs =</span> <span class="dv">61813</span> <span class="sc">-</span> <span class="dv">766</span>, <span class="at">Sequences =</span> <span class="dv">42775994</span>),</span>
+<span id="cb46-11"><a href="#cb46-11" aria-hidden="true" tabindex="-1"></a>  <span class="fu">qc_summary</span>(asv_long_cleaned_mod, <span class="st">"SEQUENCE_COUNT"</span>) <span class="sc">%&gt;%</span></span>
+<span id="cb46-12"><a href="#cb46-12" aria-hidden="true" tabindex="-1"></a>    <span class="fu">mutate</span>(<span class="at">Step =</span> <span class="st">"3. Remove controls, S12_N10 and replicate files with &lt; 40,000 reads"</span>),</span>
+<span id="cb46-13"><a href="#cb46-13" aria-hidden="true" tabindex="-1"></a>  <span class="fu">qc_summary</span>(asv_long_wtax, <span class="st">"SEQUENCE_COUNT"</span>) <span class="sc">%&gt;%</span></span>
+<span id="cb46-14"><a href="#cb46-14" aria-hidden="true" tabindex="-1"></a>    <span class="fu">mutate</span>(<span class="at">Step =</span> <span class="st">"4. Keep Eukaryota only (remove Bacteria, Unassigned, :nucl, Opisthokonta)"</span>),</span>
+<span id="cb46-15"><a href="#cb46-15" aria-hidden="true" tabindex="-1"></a>  <span class="fu">qc_summary</span>(asv_long_avg_wtax, <span class="st">"MEAN_REPS_seq"</span>) <span class="sc">%&gt;%</span></span>
+<span id="cb46-16"><a href="#cb46-16" aria-hidden="true" tabindex="-1"></a>    <span class="fu">mutate</span>(<span class="at">Step =</span> <span class="st">"5. Average replicate files (absences counted as 0)"</span>),</span>
+<span id="cb46-17"><a href="#cb46-17" aria-hidden="true" tabindex="-1"></a>  <span class="fu">qc_summary</span>(asv_long_avg_wtax <span class="sc">%&gt;%</span> <span class="fu">filter</span>(FeatureID <span class="sc">%in%</span> asvs_to_keep), <span class="st">"MEAN_REPS_seq"</span>) <span class="sc">%&gt;%</span></span>
+<span id="cb46-18"><a href="#cb46-18" aria-hidden="true" tabindex="-1"></a>    <span class="fu">mutate</span>(<span class="at">Step =</span> <span class="st">"6. Keep ASVs with &gt;= 50 sequences across the data set"</span>)</span>
+<span id="cb46-19"><a href="#cb46-19" aria-hidden="true" tabindex="-1"></a>) <span class="sc">%&gt;%</span></span>
+<span id="cb46-20"><a href="#cb46-20" aria-hidden="true" tabindex="-1"></a>  <span class="fu">select</span>(Step, ASVs, Sequences) <span class="sc">%&gt;%</span></span>
+<span id="cb46-21"><a href="#cb46-21" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="at">Pct_sequences_of_raw =</span> <span class="fu">round</span>(<span class="dv">100</span> <span class="sc">*</span> Sequences <span class="sc">/</span> <span class="dv">48463174</span>, <span class="dv">1</span>))</span>
+<span id="cb46-22"><a href="#cb46-22" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-23"><a href="#cb46-23" aria-hidden="true" tabindex="-1"></a>qc_steps <span class="sc">%&gt;%</span> gt<span class="sc">::</span><span class="fu">gt</span>() <span class="sc">%&gt;%</span> gt<span class="sc">::</span><span class="fu">fmt_number</span>(<span class="at">columns =</span> <span class="fu">c</span>(ASVs, Sequences), <span class="at">decimals =</span> <span class="dv">0</span>)</span>
+<span id="cb46-24"><a href="#cb46-24" aria-hidden="true" tabindex="-1"></a><span class="fu">write.csv</span>(qc_steps, <span class="at">file =</span> <span class="st">"output-tables/supp-table-qc-steps.csv"</span>, <span class="at">row.names =</span> <span class="cn">FALSE</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div>
+</section>
+<section id="rename-data-r-objects" class="level3" data-number="5.1.3">
+<h3 data-number="5.1.3" class="anchored" data-anchor-id="rename-data-r-objects"><span class="header-section-number">5.1.3</span> Rename data R objects</h3>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb47"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb47-1"><a href="#cb47-1" aria-hidden="true" tabindex="-1"></a>asv_long_avg_wtax_clean <span class="ot">&lt;-</span> asv_long_avg_wtax <span class="sc">%&gt;%</span> </span>
+<span id="cb47-2"><a href="#cb47-2" aria-hidden="true" tabindex="-1"></a>  <span class="fu">filter</span>(FeatureID <span class="sc">%in%</span> asvs_to_keep)</span>
+<span id="cb47-3"><a href="#cb47-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb47-4"><a href="#cb47-4" aria-hidden="true" tabindex="-1"></a>asv_long_wtax_clean <span class="ot">&lt;-</span> asv_long_wtax <span class="sc">%&gt;%</span> </span>
+<span id="cb47-5"><a href="#cb47-5" aria-hidden="true" tabindex="-1"></a>  <span class="fu">filter</span>(FeatureID <span class="sc">%in%</span> asvs_to_keep)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
 </section>
 </section>
@@ -819,17 +871,17 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <h1 data-number="6"><span class="header-section-number">6</span> Save</h1>
 <p>Core data frames to take to additional code. * asv_long_avg_wtax_clean * asv_long_wtax_clean * tax_key * metadata_allsamples * metadata_seqsamples * metadata_stn_info</p>
 <div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb47"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb47-1"><a href="#cb47-1" aria-hidden="true" tabindex="-1"></a><span class="co"># | eval: false</span></span>
-<span id="cb47-2"><a href="#cb47-2" aria-hidden="true" tabindex="-1"></a><span class="co"># save(asv_long_avg_wtax_clean,</span></span>
-<span id="cb47-3"><a href="#cb47-3" aria-hidden="true" tabindex="-1"></a><span class="co">#      asv_long_wtax_clean, tax_key,</span></span>
-<span id="cb47-4"><a href="#cb47-4" aria-hidden="true" tabindex="-1"></a><span class="co">#      metadata_allsamples, metadata_seqsamples, metadata_stn_info,</span></span>
-<span id="cb47-5"><a href="#cb47-5" aria-hidden="true" tabindex="-1"></a><span class="co">#      file = "input-data/gulf-2023-sequence-analysis_02062026.RData")</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb48"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb48-1"><a href="#cb48-1" aria-hidden="true" tabindex="-1"></a><span class="co"># | eval: false</span></span>
+<span id="cb48-2"><a href="#cb48-2" aria-hidden="true" tabindex="-1"></a><span class="co"># save(asv_long_avg_wtax_clean,</span></span>
+<span id="cb48-3"><a href="#cb48-3" aria-hidden="true" tabindex="-1"></a><span class="co">#      asv_long_wtax_clean, tax_key,</span></span>
+<span id="cb48-4"><a href="#cb48-4" aria-hidden="true" tabindex="-1"></a><span class="co">#      metadata_allsamples, metadata_seqsamples, metadata_stn_info,</span></span>
+<span id="cb48-5"><a href="#cb48-5" aria-hidden="true" tabindex="-1"></a><span class="co">#      file = "input-data/gulf-2023-sequence-analysis_12152026.RData")</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
 </section>
 <section id="session-information" class="level1" data-number="7">
 <h1 data-number="7"><span class="header-section-number">7</span> Session Information</h1>
 <div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb48"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb48-1"><a href="#cb48-1" aria-hidden="true" tabindex="-1"></a><span class="fu">sessionInfo</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb49"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb49-1"><a href="#cb49-1" aria-hidden="true" tabindex="-1"></a><span class="fu">sessionInfo</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
 
 
