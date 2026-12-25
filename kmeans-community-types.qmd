@@ -1,0 +1,224 @@
+---
+title: "k-means clustering"
+subtitle: "Gulf of Mexico 2023 18S rRNA gene amplicons"
+format:
+  html:
+    code-fold: show
+    code-tools: true
+    toc: true
+    toc-location: left
+    number-sections: true
+execute:
+  warning: false
+  message: false
+---
+
+* **Input:** `input-data/gulf-2023-sequence-analysis_12152026.RData` (from `GoM-2023-amplicons.qmd`).
+* **Output:** `input-data/kmeans-membership-seqs-k3.RData`, loaded by `gulf-data-analysis_2023.qmd` (as `CLUSTER`).
+* **Render order:** `GoM-2023-amplicons.qmd` → this script → `gulf-data-analysis_2023.qmd`.
+
+What each cluster contains (cross-tabulations with depth bin, water mass and DCM, and the transect figure) stays in `gulf-data-analysis_2023.qmd`, because it needs the sample table with water-mass assignments that is built there.
+
+**Role in the revised paper:** k-means is no longer the frame that organizes the results (that is now water mass and depth zone, tested with PERMANOVA and the RDA). It is a supporting result: *using the community data alone, with no environmental input, the samples fall into three community types that line up with depth zones and water masses.*
+
+# Set up
+
+```{r}
+library(tidyverse)
+library(vegan) # decostand (CLR)
+library(cluster)  # silhouette, clusGap
+# mclust::adjustedRandIndex is called with mclust:: (attaching mclust would mask purrr::map)
+library(gt)
+
+load("input-data/gulf-2023-sequence-analysis_12152026.RData", verbose = TRUE)
+
+# Centered log-ratio (CLR) transform within each sample (samples in rows), after adding 1 to every count
+clr_plus1 <- function(x) decostand(x, method = "clr", pseudocount = 1, MARGIN = 1)
+
+theme_gom <- theme_classic() +
+  theme(axis.text = element_text(color = "black", size = 10),
+        panel.border = element_rect(fill = NA, color = "black"),
+        panel.grid.major = element_line(color = "grey90", linetype = "dotdash"),
+        strip.background = element_blank(),
+        legend.title = element_blank())
+```
+
+## Input matrix
+
+Replicate-averaged counts (≥ 50 sequences per ASV), centered log-ratio (CLR) transformed after adding 1 to every count. Euclidean distance on CLR values is the Aitchison distance, the same distance used for the PERMANOVA and RDA.
+
+```{r}
+# Sample x ASV matrix of replicate-averaged counts
+asv_matrix <- asv_long_avg_wtax_clean %>%
+  ungroup() %>%
+  select(STN_NISKIN, FeatureID, MEAN_REPS_seq) %>%
+  pivot_wider(names_from = FeatureID, values_from = MEAN_REPS_seq, values_fill = 0) %>%
+  arrange(STN_NISKIN) %>%
+  column_to_rownames("STN_NISKIN") %>%
+  as.matrix()
+
+kmeans_input <- clr_plus1(asv_matrix)
+kmeans_dist <- dist(kmeans_input)   # Euclidean distance on CLR = Aitchison distance
+dim(kmeans_input)                    # samples x ASVs
+```
+
+# How k = 3 was decided
+
+**No criterion below singles out one best number of clusters. k = 3 is kept as a simple summary: it gives the same clusters in every run, a different clustering method finds similar groups, and the groups line up with depth zones and water masses.** The clusters overlap, so they describe a gradient in community composition with depth, not three sharply separated communities.
+
+Used to judge k = 3:
+
+1. **Average silhouette width:** how well each sample fits its own cluster compared with the next-closest one (−1 to 1; > 0.5 = reasonable structure, < 0.25 = weak structure). **Support for k = 3 is weak** (≈ 0.16). k = 2 has practically the same value (≈ 0.16) and k = 4 is close (≈ 0.15); at k = 5 it drops to ≈ 0.12. The two-cluster solution separates the upper water (< 110 m) from the deep samples, and k = 3 splits that upper group into surface and DCM.
+2. **Stability:** k-means is re-run with 10 random seeds and every pair of runs is compared with the adjusted Rand index (ARI; 1 = identical). **k = 3 gives the same clusters every time** (ARI = 1), and so does k = 5, so stability does not choose between them. k = 9 is not fully stable (minimum ARI ≈ 0.95), and the submitted k = 9 clusters have a silhouette width of about 0.
+3. **Different method, similar answer:** Ward hierarchical clustering on the same distances, cut at 3 groups, agrees well with k-means (ARI ≈ 0.79).
+
+Also reported:
+
+4. **Gap statistic** (Tibshirani et al. 2001): compares the clustering with random reference data. **It does not pick k = 3.** The standard "1-SE" rule picks **k = 5**, and the gap keeps rising up to the largest k tested (12), so by this criterion the data could be split further.
+5. **Elbow (within-cluster sum of squares):** there is no clear bend. The sum of squares falls by about 10% from k = 2 to k = 3, 6% from 3 to 4, and 5% or less per cluster after that. This was the criterion used for the submitted k = 9.
+
+**Changed Dec 2026:** an earlier version gave a silhouette width of about 0.60 for k = 3. That value came from the `rclr` transform, which by default replaces the table with a smoothed three-axis estimate and makes the clusters look much more separate than they are. With 1 added to every count and a plain CLR, only two samples change cluster (S14_N7 and S8_N1).
+
+The numbers in the text above come from the outputs below; if the input data change, re-check them against the table and figure.
+
+`nstart = 25` tries 25 random starting centres and keeps the best solution. The submitted analysis used the default `nstart = 1`, which is one reason re-running it gave different clusters.
+
+## Elbow, silhouette and gap statistic for k = 2 to 12
+
+```{r}
+# Silhouette width, within-cluster SS and the gap statistic for each k (none of them clearly picks one k; see text)
+set.seed(1234)
+k_eval <- tibble(k = 2:12) %>%
+  mutate(fit = map(k, ~ kmeans(kmeans_input, centers = .x, nstart = 25, iter.max = 50)),
+         tot_withinss = map_dbl(fit, "tot.withinss"),
+         avg_silhouette = map_dbl(fit, ~ mean(silhouette(.x$cluster, kmeans_dist)[, "sil_width"])))
+
+# Gap statistic (B = 50 bootstrapped reference data sets)
+gap <- clusGap(kmeans_input, FUNcluster = kmeans, nstart = 25, iter.max = 50, K.max = 12, B = 50)
+
+k_eval <- k_eval %>%
+  left_join(as_tibble(gap$Tab) %>% mutate(k = row_number()) %>% select(k, gap, SE.sim), by = "k")
+
+# What each criterion picks (the gap statistic does not pick k = 3; see text)
+k_choice <- tibble(
+  Criterion = c("Average silhouette width (maximum)",
+                "Gap statistic, 1-SE rule (Tibshirani et al. 2001)",
+                "Gap statistic, raw maximum (for comparison)"),
+  `k chosen` = c(k_eval$k[which.max(k_eval$avg_silhouette)],
+                 maxSE(gap$Tab[, "gap"], gap$Tab[, "SE.sim"], method = "Tibs2001SEmax"),
+                 maxSE(gap$Tab[, "gap"], gap$Tab[, "SE.sim"], method = "globalmax")))
+k_choice %>% gt()
+
+# Full table of the criteria
+k_eval %>%
+  select(k, `Within-cluster SS` = tot_withinss, `Avg. silhouette` = avg_silhouette,
+         Gap = gap, `Gap SE` = SE.sim) %>%
+  gt() %>%
+  fmt_number(columns = `Within-cluster SS`, decimals = 0) %>%
+  fmt_number(columns = c(`Avg. silhouette`, Gap, `Gap SE`), decimals = 3)
+```
+
+```{r}
+#| fig-width: 9
+#| fig-height: 3
+# supplementary figure, panel A: the three criteria (dashed line = k = 3)
+k_eval %>%
+  select(k, `Within-cluster SS (elbow)` = tot_withinss,
+         `Average silhouette width` = avg_silhouette, `Gap statistic` = gap) %>%
+  pivot_longer(-k, names_to = "CRITERION", values_to = "VALUE") %>%
+  ggplot(aes(x = k, y = VALUE)) +
+  geom_line() +
+  geom_point(size = 2) +
+  geom_vline(xintercept = 3, linetype = "dashed", color = "#b54136") +
+  scale_x_continuous(breaks = 2:12) +
+  facet_wrap(~ CRITERION, scales = "free_y") +
+  labs(x = "Number of clusters (k)", y = NULL) +
+  theme_gom
+# ggsave("figures/supp-kmeans-choosing-k.svg", width = 9, height = 3, device = "svg")
+```
+
+## Are the clusters stable?
+
+```{r}
+# Stability across random starts, and support for the submitted k = 9
+kmeans_stability <- function(k, n_runs = 10) {
+  runs <- map(seq_len(n_runs), function(s) {
+    set.seed(s)
+    kmeans(kmeans_input, centers = k, nstart = 25, iter.max = 50)$cluster
+  })
+  # Compare every pair of runs
+  pairs <- combn(n_runs, 2, simplify = FALSE)
+  ari <- map_dbl(pairs, ~ mclust::adjustedRandIndex(runs[[.x[1]]], runs[[.x[2]]]))
+  tibble(k = k, mean_ARI = mean(ari), min_ARI = min(ari))
+}
+
+stability <- map_dfr(c(3, 5, 9), kmeans_stability)
+
+# The k = 9 clusters used in the submitted manuscript (keep this file: it is only used here)
+load("input-data/kmeans-membership-seqs-9.RData")   # kmeans_membership_5
+manuscript_k9 <- kmeans_membership_5 %>%
+  mutate(CLUSTER = as.integer(as.character(CLUSTER)))
+manuscript_k9 <- manuscript_k9$CLUSTER[match(rownames(kmeans_input), manuscript_k9$STN_NISKIN)]
+
+stability %>%
+  left_join(k_eval %>% select(k, avg_silhouette), by = "k") %>%
+  add_row(k = 9, avg_silhouette = mean(silhouette(manuscript_k9, kmeans_dist)[, "sil_width"]),
+          mean_ARI = NA, min_ARI = NA) %>%
+  mutate(Solution = c("k = 3 (revised)", "k = 5", "k = 9 (nstart = 25)", "k = 9 (submitted manuscript)")) %>%
+  select(Solution, avg_silhouette, mean_ARI, min_ARI) %>%
+  gt() %>%
+  fmt_number(columns = -Solution, decimals = 2) %>%
+  sub_missing(missing_text = "—")
+```
+
+# Final k = 3 clusters
+
+```{r}
+set.seed(3500)
+kmeans_k3 <- kmeans(kmeans_input, centers = 3, nstart = 25, iter.max = 50)
+
+kmeans_membership_k3 <- tibble(STN_NISKIN = rownames(kmeans_input),
+                               CLUSTER_K3 = kmeans_k3$cluster)
+
+# Cross-check with a different clustering method (Ward hierarchical clustering on the same distances)
+ward_k3 <- cutree(hclust(kmeans_dist, method = "ward.D2"), k = 3)
+cat("Agreement between k-means and Ward clustering (ARI):",
+    round(mclust::adjustedRandIndex(kmeans_k3$cluster, ward_k3), 2), "\n")
+```
+
+k-means cluster numbers are arbitrary, so they are renumbered from shallowest to deepest (by median sample depth). This renumbered column is `CLUSTER` in the other scripts:
+
+* **1 = Surface:** mostly < 25 m, above the DCM, "Uncharacterized Upper" water
+* **2 = DCM / upper thermocline:** mostly CSWr and GCW (Loop Current–influenced water)
+* **3 = Subsurface / deep:** below the DCM (TACW and deep water)
+
+```{r}
+# renumber 1 = surface, 2 = DCM / upper thermocline, 3 = subsurface / deep
+kmeans_membership <- kmeans_membership_k3 %>%
+  left_join(metadata_seqsamples %>% ungroup() %>% distinct(STN_NISKIN, Depth), by = "STN_NISKIN") %>%
+  group_by(CLUSTER_K3) %>%
+  mutate(MED_DEPTH = median(Depth)) %>%
+  ungroup() %>%
+  mutate(CLUSTER = factor(dense_rank(MED_DEPTH))) %>%
+  select(STN_NISKIN, CLUSTER_K3, CLUSTER)
+
+CLUSTER_LABELS <- c("1" = "Surface", "2" = "DCM / upper thermocline", "3" = "Subsurface / deep")
+
+kmeans_membership %>%
+  left_join(metadata_seqsamples %>% ungroup() %>% distinct(STN_NISKIN, Depth), by = "STN_NISKIN") %>%
+  group_by(CLUSTER) %>%
+  summarise(n_samples = n(), median_depth_m = median(Depth), min_depth_m = min(Depth), max_depth_m = max(Depth))
+```
+
+## Save
+
+```{r}
+save(kmeans_membership_k3, kmeans_membership, CLUSTER_LABELS,
+     file = "input-data/kmeans-membership-seqs-k3.RData")
+```
+
+# Session information
+
+```{r}
+sessionInfo()
+```
