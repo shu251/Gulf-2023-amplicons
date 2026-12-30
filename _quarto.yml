@@ -7,6 +7,7 @@ project:
     - gulf-map-physical_2023.qmd
     - GOM23_OilHW_Analysis.Rmd
     - Gulf-setting-visuals.qmd
+    - supp-cutoff-sensitivity.qmd
 
 execute:
   eval: true
@@ -25,6 +26,8 @@ website:
         text: Physical oceanography animations
       - href: GOM23_OilHW_Analysis.Rmd
         text: Oil rig map
+      - href: supp-cutoff-sensitivity.qmd
+        text: "Supplement: filtering cutoffs"
 
 format:
   html:
@@ -33,6 +36,7 @@ format:
     toc-location: left
     number-sections: true
     number-depth: 3
+    page-width: 1000px
     
 
 
