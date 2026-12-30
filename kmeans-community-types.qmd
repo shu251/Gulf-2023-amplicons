@@ -134,7 +134,7 @@ k_eval %>%
   facet_wrap(~ CRITERION, scales = "free_y") +
   labs(x = "Number of clusters (k)", y = NULL) +
   theme_gom
-# ggsave("figures/supp-kmeans-choosing-k.svg", width = 9, height = 3, device = "svg")
+# ggsave_affinity("figures/supp-kmeans-choosing-k.svg", width = 9, height = 3, device = "svg")
 ```
 
 ## Are the clusters stable?
