@@ -173,7 +173,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   <li><a href="#get-map-params" id="toc-get-map-params" class="nav-link" data-scroll-target="#get-map-params"><span class="header-section-number">2.1</span> Get map params</a></li>
   <li><a href="#map-of-whole-gulf-region" id="toc-map-of-whole-gulf-region" class="nav-link" data-scroll-target="#map-of-whole-gulf-region"><span class="header-section-number">2.2</span> Map of whole Gulf region</a>
   <ul class="collapse">
-  <li><a href="#map-with-transects-labeled" id="toc-map-with-transects-labeled" class="nav-link" data-scroll-target="#map-with-transects-labeled"><span class="header-section-number">2.2.1</span> Map with transects labeled</a></li>
+  <li><a href="#figure-1-panel-a-map-with-transects-labeled" id="toc-figure-1-panel-a-map-with-transects-labeled" class="nav-link" data-scroll-target="#figure-1-panel-a-map-with-transects-labeled"><span class="header-section-number">2.2.1</span> Figure 1, panel A: map with transects labeled</a></li>
   </ul></li>
   </ul></li>
   <li><a href="#asvs-on-map" id="toc-asvs-on-map" class="nav-link" data-scroll-target="#asvs-on-map"><span class="header-section-number">3</span> ASVs on map</a>
@@ -188,7 +188,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   <ul class="collapse">
   <li><a href="#total-asvs-panel" id="toc-total-asvs-panel" class="nav-link" data-scroll-target="#total-asvs-panel"><span class="header-section-number">3.2.1</span> Total ASVs panel</a></li>
   <li><a href="#water-masses-on-the-transect-sections-r2" id="toc-water-masses-on-the-transect-sections-r2" class="nav-link" data-scroll-target="#water-masses-on-the-transect-sections-r2"><span class="header-section-number">3.2.2</span> Water masses on the transect sections (R2)</a></li>
-  <li><a href="#taxa-by-asvs-1" id="toc-taxa-by-asvs-1" class="nav-link" data-scroll-target="#taxa-by-asvs-1"><span class="header-section-number">3.2.3</span> Taxa by ASVs</a></li>
+  <li><a href="#figure-2-total-asvs-on-the-map-and-along-the-transects" id="toc-figure-2-total-asvs-on-the-map-and-along-the-transects" class="nav-link" data-scroll-target="#figure-2-total-asvs-on-the-map-and-along-the-transects"><span class="header-section-number">3.2.3</span> Figure 2: total ASVs on the map and along the transects</a></li>
+  <li><a href="#taxa-by-asvs-1" id="toc-taxa-by-asvs-1" class="nav-link" data-scroll-target="#taxa-by-asvs-1"><span class="header-section-number">3.2.4</span> Taxa by ASVs</a></li>
   </ul></li>
   <li><a href="#asv-profiles-by-taxa" id="toc-asv-profiles-by-taxa" class="nav-link" data-scroll-target="#asv-profiles-by-taxa"><span class="header-section-number">3.3</span> ASV profiles by taxa</a></li>
   <li><a href="#dinoflagellate-asv-profiles" id="toc-dinoflagellate-asv-profiles" class="nav-link" data-scroll-target="#dinoflagellate-asv-profiles"><span class="header-section-number">3.4</span> Dinoflagellate ASV profiles</a></li>
@@ -477,13 +478,13 @@ Attaching package: 'rnaturalearthdata'</code></pre>
 </div>
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb27"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb27-1"><a href="#cb27-1" aria-hidden="true" tabindex="-1"></a><span class="co"># ggsave("figures/map_overview.svg", width = 8, height = 8, device = "svg", limitsize = FALSE)</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
-<section id="map-with-transects-labeled" class="level3" data-number="2.2.1">
-<h3 data-number="2.2.1" class="anchored" data-anchor-id="map-with-transects-labeled"><span class="header-section-number">2.2.1</span> Map with transects labeled</h3>
+<section id="figure-1-panel-a-map-with-transects-labeled" class="level3" data-number="2.2.1">
+<h3 data-number="2.2.1" class="anchored" data-anchor-id="figure-1-panel-a-map-with-transects-labeled"><span class="header-section-number">2.2.1</span> Figure 1, panel A: map with transects labeled</h3>
 <div class="cell">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb28"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb28-1"><a href="#cb28-1" aria-hidden="true" tabindex="-1"></a><span class="co"># SKH: response to review comment changes</span></span>
 <span id="cb28-2"><a href="#cb28-2" aria-hidden="true" tabindex="-1"></a><span class="co"># SKH: R1.11, label the transects on the map</span></span>
 <span id="cb28-3"><a href="#cb28-3" aria-hidden="true" tabindex="-1"></a><span class="co"># Same values as transect_color in gulf-data-analysis_2023.qmd (change both together)</span></span>
-<span id="cb28-4"><a href="#cb28-4" aria-hidden="true" tabindex="-1"></a>transect_color <span class="ot">&lt;-</span> <span class="fu">c</span>(<span class="st">"transect1"</span> <span class="ot">=</span> <span class="st">"#c0392b"</span>, <span class="st">"transect2"</span> <span class="ot">=</span> <span class="st">"#e1a730"</span>, <span class="st">"transect3"</span> <span class="ot">=</span> <span class="st">"#EB6CFF"</span>)</span>
+<span id="cb28-4"><a href="#cb28-4" aria-hidden="true" tabindex="-1"></a>transect_color <span class="ot">&lt;-</span> <span class="fu">c</span>(<span class="st">"transect1"</span> <span class="ot">=</span> <span class="st">"#6d4145"</span>, <span class="st">"transect2"</span> <span class="ot">=</span> <span class="st">"#f37420"</span>, <span class="st">"transect3"</span> <span class="ot">=</span> <span class="st">"#c7d14f"</span>)</span>
 <span id="cb28-5"><a href="#cb28-5" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb28-6"><a href="#cb28-6" aria-hidden="true" tabindex="-1"></a>transect_lines <span class="ot">&lt;-</span> metadata_seqsamples <span class="sc">%&gt;%</span></span>
 <span id="cb28-7"><a href="#cb28-7" aria-hidden="true" tabindex="-1"></a>  <span class="fu">ungroup</span>() <span class="sc">%&gt;%</span></span>
@@ -512,16 +513,19 @@ Attaching package: 'rnaturalearthdata'</code></pre>
 <span id="cb28-30"><a href="#cb28-30" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_text</span>(<span class="at">data =</span> transect_lines, <span class="fu">aes</span>(<span class="at">label =</span> Station, <span class="at">x =</span> Longitude, <span class="at">y =</span> Latitude), <span class="at">size =</span> <span class="dv">3</span>) <span class="sc">+</span></span>
 <span id="cb28-31"><a href="#cb28-31" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_label</span>(<span class="at">data =</span> transect_label_pos, <span class="fu">aes</span>(<span class="at">x =</span> Longitude, <span class="at">y =</span> Latitude, <span class="at">label =</span> LABEL, <span class="at">color =</span> TRANSECT),</span>
 <span id="cb28-32"><a href="#cb28-32" aria-hidden="true" tabindex="-1"></a>             <span class="at">size =</span> <span class="fl">3.5</span>, <span class="at">fontface =</span> <span class="st">"bold"</span>, <span class="at">fill =</span> <span class="st">"white"</span>, <span class="at">label.size =</span> <span class="fl">0.4</span>) <span class="sc">+</span></span>
-<span id="cb28-33"><a href="#cb28-33" aria-hidden="true" tabindex="-1"></a>  <span class="fu">scale_color_manual</span>(<span class="at">values =</span> transect_color) <span class="sc">+</span></span>
-<span id="cb28-34"><a href="#cb28-34" aria-hidden="true" tabindex="-1"></a>  <span class="fu">labs</span>(<span class="at">y =</span> <span class="st">"Latitude (°N)"</span>, <span class="at">x =</span> <span class="st">"Longitude (°W)"</span>) <span class="sc">+</span></span>
-<span id="cb28-35"><a href="#cb28-35" aria-hidden="true" tabindex="-1"></a>  <span class="fu">scale_x_reverse</span>() <span class="sc">+</span></span>
-<span id="cb28-36"><a href="#cb28-36" aria-hidden="true" tabindex="-1"></a>  <span class="fu">theme_classic</span>() <span class="sc">+</span></span>
-<span id="cb28-37"><a href="#cb28-37" aria-hidden="true" tabindex="-1"></a>  <span class="fu">theme</span>(<span class="at">legend.position =</span> <span class="st">"none"</span>,</span>
-<span id="cb28-38"><a href="#cb28-38" aria-hidden="true" tabindex="-1"></a>        <span class="at">axis.text =</span> <span class="fu">element_text</span>(<span class="at">size =</span> <span class="dv">12</span>, <span class="at">colour =</span> <span class="st">"black"</span>),</span>
-<span id="cb28-39"><a href="#cb28-39" aria-hidden="true" tabindex="-1"></a>        <span class="at">axis.title =</span> <span class="fu">element_text</span>(<span class="at">size =</span> <span class="dv">12</span>, <span class="at">colour =</span> <span class="st">"black"</span>),</span>
-<span id="cb28-40"><a href="#cb28-40" aria-hidden="true" tabindex="-1"></a>        <span class="at">panel.background =</span> <span class="fu">element_rect</span>(<span class="at">fill =</span> <span class="st">"#B4C7D9"</span>),</span>
-<span id="cb28-41"><a href="#cb28-41" aria-hidden="true" tabindex="-1"></a>        <span class="at">plot.background =</span> <span class="fu">element_blank</span>(),</span>
-<span id="cb28-42"><a href="#cb28-42" aria-hidden="true" tabindex="-1"></a>        <span class="at">panel.border =</span> <span class="fu">element_rect</span>(<span class="at">fill =</span> <span class="cn">NA</span>))</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<span id="cb28-33"><a href="#cb28-33" aria-hidden="true" tabindex="-1"></a>  <span class="co"># Black text on top, so the label is easy to read and only its border is in the transect color</span></span>
+<span id="cb28-34"><a href="#cb28-34" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_text</span>(<span class="at">data =</span> transect_label_pos, <span class="fu">aes</span>(<span class="at">x =</span> Longitude, <span class="at">y =</span> Latitude, <span class="at">label =</span> LABEL),</span>
+<span id="cb28-35"><a href="#cb28-35" aria-hidden="true" tabindex="-1"></a>            <span class="at">size =</span> <span class="fl">3.5</span>, <span class="at">fontface =</span> <span class="st">"bold"</span>, <span class="at">color =</span> <span class="st">"black"</span>) <span class="sc">+</span></span>
+<span id="cb28-36"><a href="#cb28-36" aria-hidden="true" tabindex="-1"></a>  <span class="fu">scale_color_manual</span>(<span class="at">values =</span> transect_color) <span class="sc">+</span></span>
+<span id="cb28-37"><a href="#cb28-37" aria-hidden="true" tabindex="-1"></a>  <span class="fu">labs</span>(<span class="at">y =</span> <span class="st">"Latitude (°N)"</span>, <span class="at">x =</span> <span class="st">"Longitude (°W)"</span>) <span class="sc">+</span></span>
+<span id="cb28-38"><a href="#cb28-38" aria-hidden="true" tabindex="-1"></a>  <span class="fu">scale_x_reverse</span>() <span class="sc">+</span></span>
+<span id="cb28-39"><a href="#cb28-39" aria-hidden="true" tabindex="-1"></a>  <span class="fu">theme_classic</span>() <span class="sc">+</span></span>
+<span id="cb28-40"><a href="#cb28-40" aria-hidden="true" tabindex="-1"></a>  <span class="fu">theme</span>(<span class="at">legend.position =</span> <span class="st">"none"</span>,</span>
+<span id="cb28-41"><a href="#cb28-41" aria-hidden="true" tabindex="-1"></a>        <span class="at">axis.text =</span> <span class="fu">element_text</span>(<span class="at">size =</span> <span class="dv">12</span>, <span class="at">colour =</span> <span class="st">"black"</span>),</span>
+<span id="cb28-42"><a href="#cb28-42" aria-hidden="true" tabindex="-1"></a>        <span class="at">axis.title =</span> <span class="fu">element_text</span>(<span class="at">size =</span> <span class="dv">12</span>, <span class="at">colour =</span> <span class="st">"black"</span>),</span>
+<span id="cb28-43"><a href="#cb28-43" aria-hidden="true" tabindex="-1"></a>        <span class="at">panel.background =</span> <span class="fu">element_rect</span>(<span class="at">fill =</span> <span class="st">"#B4C7D9"</span>),</span>
+<span id="cb28-44"><a href="#cb28-44" aria-hidden="true" tabindex="-1"></a>        <span class="at">plot.background =</span> <span class="fu">element_blank</span>(),</span>
+<span id="cb28-45"><a href="#cb28-45" aria-hidden="true" tabindex="-1"></a>        <span class="at">panel.border =</span> <span class="fu">element_rect</span>(<span class="at">fill =</span> <span class="cn">NA</span>))</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-stderr">
 <pre><code>Warning: The `label.size` argument of `geom_label()` is deprecated as of ggplot2 3.5.0.
 ℹ Please use the `linewidth` argument instead.</code></pre>
@@ -1232,8 +1236,9 @@ Adding another scale for y, which will replace the existing scale.</code></pre>
 </div>
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb115"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb115-1"><a href="#cb115-1" aria-hidden="true" tabindex="-1"></a><span class="co"># ggsave("figures/asv-map-all.svg", width = 15, height = 5, device = "svg", limitsize = FALSE)</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
-<section id="figure-2" class="level4">
-<h4 class="anchored" data-anchor-id="figure-2">Figure 2</h4>
+</section>
+<section id="figure-2-total-asvs-on-the-map-and-along-the-transects" class="level3" data-number="3.2.3">
+<h3 data-number="3.2.3" class="anchored" data-anchor-id="figure-2-total-asvs-on-the-map-and-along-the-transects"><span class="header-section-number">3.2.3</span> Figure 2: total ASVs on the map and along the transects</h3>
 <div class="cell">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb116"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb116-1"><a href="#cb116-1" aria-hidden="true" tabindex="-1"></a>(<span class="fu">interpolate_lat_long_asv</span>(surface_asv_odv, <span class="st">"ASV_COUNT"</span>, <span class="dv">400</span>, <span class="dv">2000</span>, <span class="st">"Total ASVs"</span>) <span class="sc">+</span> <span class="fu">theme</span>(<span class="at">legend.position =</span> <span class="st">"none"</span>)) <span class="sc">|</span></span>
 <span id="cb116-2"><a href="#cb116-2" aria-hidden="true" tabindex="-1"></a>((<span class="fu">add_watermass_points</span>(<span class="fu">interpolate_depth_long_asv</span>(depth_asv_odv, <span class="st">"transect1"</span>,<span class="st">"ASV_COUNT"</span>, <span class="dv">400</span>, <span class="dv">2000</span>,<span class="st">"Total ASVs"</span>), <span class="st">"transect1"</span>) <span class="sc">+</span></span>
@@ -1276,9 +1281,8 @@ Adding another scale for y, which will replace the existing scale.</code></pre>
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb118"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb118-1"><a href="#cb118-1" aria-hidden="true" tabindex="-1"></a><span class="co"># ggsave("figures/asv-map-all.svg", width = 15, height = 5, device = "svg", limitsize = FALSE)</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
 </section>
-</section>
-<section id="taxa-by-asvs-1" class="level3" data-number="3.2.3">
-<h3 data-number="3.2.3" class="anchored" data-anchor-id="taxa-by-asvs-1"><span class="header-section-number">3.2.3</span> Taxa by ASVs</h3>
+<section id="taxa-by-asvs-1" class="level3" data-number="3.2.4">
+<h3 data-number="3.2.4" class="anchored" data-anchor-id="taxa-by-asvs-1"><span class="header-section-number">3.2.4</span> Taxa by ASVs</h3>
 <div class="cell">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb119"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb119-1"><a href="#cb119-1" aria-hidden="true" tabindex="-1"></a>bytaxa_depth_asvs <span class="ot">&lt;-</span> asv_long_avg_wtax_clean <span class="sc">%&gt;%</span> </span>
 <span id="cb119-2"><a href="#cb119-2" aria-hidden="true" tabindex="-1"></a>  <span class="fu">left_join</span>((metadata_seqsamples <span class="sc">%&gt;%</span> <span class="fu">select</span>(STN_NISKIN, Station, Latitude, Longitude, Depth, TRANSECT) <span class="sc">%&gt;%</span> <span class="fu">distinct</span>())) <span class="sc">%&gt;%</span></span>

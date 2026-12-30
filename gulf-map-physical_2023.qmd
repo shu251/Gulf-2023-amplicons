@@ -19,6 +19,7 @@ library(tidyverse);library(phyloseq); library(decontam)
 library(compositions); library(patchwork); 
 library(ggupset); library(gt)
 library(plotly); library(viridis); library(vegan)
+source("scripts/fix_svg_affinity.R")
 ```
 
 ```{r}
@@ -170,13 +171,13 @@ INSET + inset_element(LARGE, 0.4, 0.4, 1.2, 1, align_to = "plot", clip = FALSE)
 # ggsave("figures/map_overview.svg", width = 8, height = 8, device = "svg", limitsize = FALSE)
 ```
 
-### Map with transects labeled
+### Figure 1, panel A: map with transects labeled
 
 ```{r, fig.width=7, fig.height=7}
 # SKH: response to review comment changes
 # SKH: R1.11, label the transects on the map
 # Same values as transect_color in gulf-data-analysis_2023.qmd (change both together)
-transect_color <- c("transect1" = "#c0392b", "transect2" = "#e1a730", "transect3" = "#EB6CFF")
+transect_color <- c("transect1" = "#6d4145", "transect2" = "#f37420", "transect3" = "#c7d14f")
 
 transect_lines <- metadata_seqsamples %>%
   ungroup() %>%
@@ -205,6 +206,9 @@ INSET_TRANSECTS <- ggplot(data = world) +
   geom_text(data = transect_lines, aes(label = Station, x = Longitude, y = Latitude), size = 3) +
   geom_label(data = transect_label_pos, aes(x = Longitude, y = Latitude, label = LABEL, color = TRANSECT),
              size = 3.5, fontface = "bold", fill = "white", label.size = 0.4) +
+  # Black text on top, so the label is easy to read and only its border is in the transect color
+  geom_text(data = transect_label_pos, aes(x = Longitude, y = Latitude, label = LABEL),
+            size = 3.5, fontface = "bold", color = "black") +
   scale_color_manual(values = transect_color) +
   labs(y = "Latitude (°N)", x = "Longitude (°W)") +
   scale_x_reverse() +
@@ -589,7 +593,7 @@ interpolate_depth_long_asv((depth_asv_odv %>% filter(Depth <= 200)), "transect1"
 # ggsave("figures/asv-map-all.svg", width = 15, height = 5, device = "svg", limitsize = FALSE)
 
 ```
-#### Figure 2
+### Figure 2: total ASVs on the map and along the transects
 
 ```{r, fig.height=5, fig.width=15, warning=FALSE}
 
@@ -616,7 +620,7 @@ interpolate_depth_long_asv((depth_asv_odv %>% filter(Depth <= 200)), "transect1"
   scale_y_reverse(position = "right", limits = c(-3,200)) +
   guides(color = "none")))) +
   plot_layout(guides = "collect", axis_titles = "collect") + plot_annotation(tag_levels = c("a"))
-# ggsave("figures/asv-map-all.svg", width = 15, height = 5, device = "svg", limitsize = FALSE)
+ggsave_affinity("figures/asv-map-all.svg", width = 15, height = 5, device = "svg", limitsize = FALSE)
 
 ```
 
