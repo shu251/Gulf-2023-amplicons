@@ -86,7 +86,6 @@ library(indicspecies)
 library(rstatix)   # Kruskal-Wallis and Dunn tests
 library(lme4) # mixed models
 library(car)  # Anova
-
 source("scripts/fix_svg_affinity.R")
 ```
 
