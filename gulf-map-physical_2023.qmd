@@ -248,6 +248,371 @@ surf_labels <- stn_labels %>%
 surf_labels
 ```
 
+# Temperature & salinity surface profile
+
+Code for ODV-like plots in R. Extract points you want and dimensions. Interpolate, subtract bathymetry if needed and move along from there.
+
+```{r}
+# Manually extracted hexidecimal ODV colour palette
+ODV_colours <- c("#b0020c", "#d31f2a", "#ffb300","#ffc000",  "#75ab19","#27ab19", "#0db5e6", "#4626bd","#7139fe", "#aa24e0", "#d16cfa", "#d5a0eb")
+```
+
+Station points and labels.
+
+```{r}
+stn_labels <- metadata_seqsamples %>% 
+  select(Station, Latitude, Longitude, Depth) %>% distinct() %>% 
+  mutate(TRANSECT = case_when(
+    (Station < 6) ~ 1,
+    (Station > 5 & Station < 10) ~ 2,
+    (Station >= 10) ~ 3
+  ))
+
+stn_labels
+
+# max_stn_num <- max(stn_labels$Station)
+stn_order_shore_offshore <- c(1, 2, 3, 4, 5, 9, 8, 7, 6, 10, 11, 12, 13, 14, 15, 16, 17)
+
+surf_labels <- stn_labels %>% 
+  ungroup() %>% 
+  filter(Depth < 5) %>% 
+  select(Station, Latitude, Longitude, TRANSECT) %>% 
+  distinct()
+surf_labels
+```
+
+Get surface profiles
+
+```{r}
+surface_odv <- metadata_allsamples_mod %>%
+  # Isolate the three transects we're interested in and cover the study area.
+  filter(Station < 18) %>% 
+  mutate(TRANSECT = case_when(
+    (Station < 6) ~ 1,
+    (Station > 5 & Station < 10) ~ 2,
+    (Station >= 10) ~ 3
+  )) %>% 
+  filter(Depth < 5) %>% 
+  group_by(Station, ENV_VARIABLE, Latitude, Longitude, TRANSECT) %>% 
+    summarise(SURFACE_VALUE = mean(value)) %>% 
+  ungroup() %>% 
+  pivot_wider(names_from = ENV_VARIABLE, values_from = SURFACE_VALUE)
+# View(surface_odv)
+```
+
+Add surface bottle oxygen. `metadata_allsamples` only has CTD oxygen (`Oxygen_CTD`), which reads too low near the surface.
+
+```{r}
+# Surface bottle oxygen (ml/L), averaged by station
+surface_oxygen <- read.csv("input-data/grad23_master.csv", na.strings = c("--", "NA", "")) %>%
+  mutate(Station = suppressWarnings(as.integer(Station))) %>%
+  filter(Station < 18, CTD.Recorded.Depth..m. < 5) %>%
+  group_by(Station) %>%
+  summarise(Oxygen = mean(as.numeric(Bottle.Oxygen..ml.l.), na.rm = TRUE))
+
+surface_odv <- surface_odv %>%
+  select(-any_of("Oxygen")) %>%
+  left_join(surface_oxygen, by = "Station")
+```
+
+Get depth profiles
+
+```{r}
+depth_odv <- metadata_allsamples_mod %>%
+  # Isolate the three transects we're interested in and cover the study area.
+  filter(Station < 18) %>% 
+  mutate(TRANSECT = case_when(
+    (Station < 6) ~ 1,
+    (Station > 5 & Station < 10) ~ 2,
+    (Station >= 10) ~ 3
+  )) %>% 
+  group_by(Station, Depth, Latitude, Longitude, TRANSECT, ENV_VARIABLE) %>% 
+    summarise(VALUE = mean(value)) %>% 
+  ungroup() %>% 
+  pivot_wider(names_from = ENV_VARIABLE, values_from = VALUE) %>% 
+  left_join(surface_labels) %>% 
+  drop_na(Longitude) # Station 17 has no surface coordinates, and missing values crash mba.surf()
+# View(depth_odv)
+```
+
+## Depth profiles
+
+### Temperature & Long
+
+```{r}
+head(depth_odv)
+```
+
+Non-interpolated scatterplot
+
+```{r}
+depth_odv %>%
+  ggplot(aes(x = Longitude, y = Depth)) +
+  geom_point(aes(color = Temperature), size = 2) +
+  # geom_point(aes(color = PROK_COUNT), size = 2) +
+  scale_colour_gradientn(colours = rev(ODV_colours),
+                         limits = c(2, 32)) +
+  labs(y = "Depth (m)", x = "Longitude (°W)", colour = "Temperature (°C)") +
+  scale_y_reverse() + scale_x_reverse() +
+  theme_classic()
+```
+
+Interpolate step
+
+```{r}
+library(MBA)
+# ?mba.surf
+head(depth_odv)
+# Interpolate
+temp_mba <- mba.surf(depth_odv[c("Longitude", "Depth", "Temperature")], no.X = 300, no.Y = 300, extend = T)
+# temp_mba
+```
+
+X, y, z are Longitude", "DEPTH", "TEMP"
+
+```{r}
+dimnames(temp_mba$xyz.est$z) <- list(temp_mba$xyz.est$x, temp_mba$xyz.est$y)
+head(temp_mba)
+# 
+temp_interpol <- reshape2::melt(temp_mba$xyz.est$z, varnames = c('LONGITUDE', 'DEPTH'), value.name = 'TEMPERATURE') %>% 
+  filter(DEPTH > 0) %>%
+  mutate(TEMPERATURE = round(TEMPERATURE, 1))
+# temp_interpol
+```
+
+```{r, fig.height=3, fig.width=5}
+ggplot(data = temp_interpol, aes(x = LONGITUDE, y = DEPTH)) +
+  geom_raster(aes(fill = TEMPERATURE)) +
+  geom_contour(aes(z = TEMPERATURE), binwidth = 2, colour = "black", alpha = 0.2) +
+  geom_contour(aes(z = TEMPERATURE), breaks = 20, colour = "black") +
+  scale_fill_gradientn(colours = rev(ODV_colours),
+                       limits = c(2, 32)) +
+  labs(y = "Depth (m)", x = "Longitude (°W)") +
+  scale_y_reverse() + scale_x_reverse() +
+  theme_classic() +
+  coord_cartesian(expand = F)
+```
+
+### Surface params, lat, long
+
+```{r}
+head(surface_odv)
+```
+
+Non-interpolated scatterplot
+
+```{r}
+surface_odv %>% 
+  ggplot(aes(x = Longitude, y = Latitude)) +
+  geom_point(aes(color = Temperature), size = 3) +
+  scale_colour_gradientn(colours = rev(ODV_colours)) +
+  labs(y = "Latitude (°N)", x = "Longitude (°W)", colour = "Temperature (°C)") +
+  scale_x_reverse() +
+  theme_classic()
+```
+
+Interpolate step
+
+```{r}
+library(MBA)
+# ?mba.surf
+head(surface_odv)
+
+# Interpolate
+temp_mba <- mba.surf(surface_odv[c("Longitude", "Latitude", "Temperature")], 
+                     no.X = 300, no.Y = 300, extend = F)
+```
+
+X, y, z are Longitude", "DEPTH", "TEMP"
+
+```{r}
+dimnames(temp_mba$xyz.est$z) <- list(temp_mba$xyz.est$x, temp_mba$xyz.est$y)
+# head(temp_mba)
+# 
+temp_surface_interpol <- reshape2::melt(temp_mba$xyz.est$z, varnames = c("Longitude", "Latitude"), value.name = 'TEMPERATURE') %>% 
+  mutate(TEMPERATURE = round(TEMPERATURE, 1))
+head(temp_surface_interpol)
+```
+
+```{r, fig.height=3, fig.width=6, warning=FALSE, message=FALSE}
+surface_temperature <- temp_surface_interpol %>% 
+  ggplot(aes(x = Longitude, y = Latitude)) +
+  geom_raster(aes(fill = TEMPERATURE)) +
+  geom_contour(aes(z = TEMPERATURE), binwidth = 2, colour = "black", alpha = 0.2) +
+  geom_contour(aes(z = TEMPERATURE), breaks = 20, colour = "black") +
+  # Add data points
+  geom_point(data = surface_odv, aes(x = Longitude, y = Latitude)) +
+  # ggrepel::geom_text_repel(data = surf_labels, aes(x = Longitude, y = Latitude, label = Station), box.padding = 0.1) +
+  geom_text(data = surface_odv, aes(x = Longitude, y = Latitude, label = Station),
+  position = position_dodge(width = 0.3),
+  hjust = 0.5, vjust = 1, color= "black") +
+  scale_fill_gradientn(colours = rev(ODV_colours),
+                       breaks = c(24, 26, 28, 30, 32)) +
+  labs(y = "Latitude (°N)", x = "Longitude (°W)", fill = "Temperature (°C)") +
+  scale_x_reverse() +
+  theme_classic() +
+  coord_cartesian(expand = F) +
+  theme(axis.text = element_text(size = 10, colour="black"))
+surface_temperature
+```
+
+##### Temperature with map
+
+```{r, fig.width=6, fig.height=3}
+# MAP
+ggplot(data = (world %>% filter(subunit == "United States"))) +
+  geom_sf(color = "black", linewidth = 0.6, fill = "grey10", alpha = 0.6) +
+  # Set lat long region to show:
+  coord_sf(xlim = c(-90, -86.75), ylim = c(27.5, 29.5), expand = FALSE) +
+  # Overlay with temperature 
+  geom_raster(data = temp_surface_interpol, aes(fill = TEMPERATURE, x = Longitude, y = Latitude)) +
+    geom_contour(data = temp_surface_interpol, aes(z = TEMPERATURE, x = Longitude, y = Latitude), binwidth = 2, colour = "black", alpha = 0.2) +
+    geom_contour(data = temp_surface_interpol, aes(z = TEMPERATURE,x = Longitude, y = Latitude), breaks = 20, colour = "black") +
+  # Add data points for stations
+  geom_point(data = surface_odv, aes(x = Longitude, y = Latitude)) +
+  ggrepel::geom_label_repel(data = surf_labels, aes(x = Longitude, y = Latitude, label = Station)) +
+  # geom_text(data = surface_odv, aes(x = Longitude, y = Latitude, label = Station), position = position_dodge(width = 0.1),
+  #                                                hjust = 0.5, vjust = 1, color= "black") +
+  scale_fill_gradientn(colours = rev(ODV_colours), na.value=NA) +
+  labs(y = "Latitude (°N)", x = "Longitude (°W)", fill = "Temperature (°C)") +
+  scale_x_reverse() +
+  theme_classic() +
+  theme(axis.text = element_text(size = 10, colour="black"),
+        panel.background = element_rect(fill = "#B4C7D9"),
+        panel.border = element_rect(fill = NA),
+        aspect.ratio = 1)
+
+```
+
+##### Temperature Surface
+
+```{r, fig.width=6, fig.height=3, warning=FALSE}
+# MAP
+ggplot(data = (world %>% filter(subunit == "United States"))) +
+  geom_sf(color = "black", linewidth = 0.6, fill = "grey10", alpha = 0.6) +
+  # Set lat long region to show:
+  coord_sf(xlim = c(-90, -86.75), ylim = c(27.5, 29.5), expand = FALSE) +
+  # Overlay with temperature 
+  geom_raster(data = temp_surface_interpol, aes(fill = TEMPERATURE, x = Longitude, y = Latitude)) +
+    geom_contour(data = temp_surface_interpol, aes(z = TEMPERATURE, x = Longitude, y = Latitude), binwidth = 2, colour = "black", alpha = 0.2) +
+    geom_contour(data = temp_surface_interpol, aes(z = TEMPERATURE,x = Longitude, y = Latitude), breaks = 20, colour = "black") +
+  # Add data points for stations
+  geom_point(data = surf_labels, aes(x = Longitude, y = Latitude)) +
+  geom_text(data = surf_labels, aes(x = Longitude, y = Latitude, label = Station), position = position_dodge(width = 0.1),
+                                                 hjust = 0.5, vjust = 1, color= "black") +
+  scale_fill_gradientn(colours = rev(ODV_colours), na.value=NA) +
+  labs(y = "Latitude (°N)", x = "Longitude (°W)", fill = "Temperature (°C)") +
+  scale_x_reverse() +
+  theme_classic() +
+  theme(axis.text = element_text(size = 10, colour="black"),
+        panel.background = element_rect(fill = "#B4C7D9"),
+        panel.border = element_rect(fill = NA),
+        aspect.ratio = 1)
+```
+
+## Fxn for surface params, lat, long
+
+Set up a data frame with all parameters as columns.
+
+```{r}
+set.seed(123)
+# Put PARAM in quotes
+#limits = c(2, 32)
+interpolate_lat_long_env <- function(df, PARAM, min, max, TITLE){
+  # Interpolate
+  output_mba <- mba.surf(df[c("Longitude", "Latitude", PARAM)], 
+                     no.X = 300, no.Y = 300, extend = F)
+  # Extract interpolated values
+  dimnames(output_mba$xyz.est$z) <- list(output_mba$xyz.est$x, output_mba$xyz.est$y)
+  #
+  envs_interpol <- reshape2::melt(output_mba$xyz.est$z, 
+                                  varnames = c("Longitude", "Latitude"), 
+                                  value.name = PARAM) %>% 
+    select(Longitude, Latitude, VALUE = !!PARAM) %>% 
+    # 2 decimals keeps small nutrient differences; pmax() sets slightly negative interpolated values to 0
+    mutate(VALUE = pmax(round(VALUE, 2), 0))
+  # MAP
+  ggplot(data = (world %>% filter(subunit == "United States"))) +
+    geom_sf(color = "black", linewidth = 0.6, fill = "grey10", alpha = 0.6) +
+    # Set lat long region to show:
+    coord_sf(xlim = c(-90, -86.75), ylim = c(27.5, 29.5), expand = FALSE) +
+    # Overlay with temperature 
+    geom_raster(data = envs_interpol, aes(fill = VALUE, x = Longitude, y = Latitude)) +
+    geom_contour(data = envs_interpol, aes(z = VALUE, x = Longitude, y = Latitude), binwidth = 2, colour = "black", alpha = 0.2) +
+    geom_contour(data = envs_interpol, aes(z = VALUE,x = Longitude, y = Latitude), breaks = 20, colour = "black") +
+    # Add data points for stations
+    geom_point(data = surf_labels, aes(x = Longitude, y = Latitude)) +
+    ggrepel::geom_text_repel(data = surf_labels, 
+                             aes(x = Longitude, y = Latitude, label = Station),
+                             direction = "y", nudge_x = 0.1, nudge_y = 0) +
+    scale_fill_gradientn(colours = rev(ODV_colours), 
+                         na.value = NA,
+                         limits = c(min, max)) +
+    labs(y = "Latitude (°N)", x = "Longitude (°W)", fill = TITLE) +
+  scale_x_reverse() +
+  theme_classic() +
+  theme(axis.text = element_text(size = 10, colour="black"),
+        panel.background = element_rect(fill = "#B4C7D9"),
+        panel.border = element_rect(fill = NA),
+        aspect.ratio = 1,
+        legend.background = element_blank(),
+        legend.text = element_text(size = 10, colour="black", face = "bold"),
+        legend.title = element_text(size = 10, colour="black", face = "bold", hjust = 1, vjust = 1),
+        legend.ticks = element_line(color = "black"),
+        legend.position=c(0.83,.75))
+}
+# interpolate_lat_long_env(surface_odv, "SURFACE_TEMP", "Temperature (°C)")
+colnames(surface_odv)
+```
+
+Parameters to use in function: "NH4" "NO2" "NO3" "Oxygen"\
+\[9\] "PO4" "SIL" "Salinity" "Temperature"
+
+```{r, warning=FALSE}
+# TEMP: 2,32 (18, 32)
+# Salinity: 30, 38 (25, 37)
+# o2: 3.5, 6 (bottle)
+surf_temp <- (interpolate_lat_long_env(surface_odv, "Temperature", 25, 32,
+                                       "Temperature (°C)")); surf_temp
+
+surf_sal <- interpolate_lat_long_env(surface_odv, "Salinity", 25, 37, "Salinity"); surf_sal
+
+# Not used in Figure 1 (uncomment to plot)
+# surf_oxy <- interpolate_lat_long_env(surface_odv, "Oxygen", 3.5, 6, (expression(bold(O[2]*" "*"ml/L")))); surf_oxy
+```
+
+now: "NH4" "NO2" "NO3" "PO4" "SIL"
+
+```{r, warning=FALSE}
+# expression("S"["in"] ~ "[W" ~ m^-2~"]")
+# NH4: 0, 1.5
+# NO3: 0, 0.3
+# NO2: 0, 0.5
+# PO4: 0, 0.3
+# Sio: 2, 25 (0,15)
+# Not used in Figure 1 (uncomment to plot)
+# surf_nh4 <- interpolate_lat_long_env(surface_odv, "NH4",0, 1.5, expression(bold("NH"["4"]*" µmol/L")))
+# surf_no2 <- interpolate_lat_long_env(surface_odv, "NO2", 0, 0.5, expression(bold("NO"["2"]*" µmol/L")))
+# surf_no3 <- interpolate_lat_long_env(surface_odv, "NO3", 0, 0.3, expression(bold("NO"["3"]*" µmol/L")))
+# surf_po4 <- interpolate_lat_long_env(surface_odv, "PO4", 0, 0.3, expression(bold("PO"["4"]*" µmol/L")))
+# surf_sil <- interpolate_lat_long_env(surface_odv, "SIL", 0, 15, expression(bold("SiO" ["4"] ^"2-"*" µmol/L"))); surf_sil
+```
+
+### Compile all surface plots
+
+Figure 1 uses surface temperature and salinity only.
+
+```{r, fig.height=5, fig.width=10, warning=FALSE}
+surf_temp + surf_sal + plot_layout(ncol = 2)
+# ggsave_affinity("figures/surface-temperature-salinity.svg", width = 10, height = 5, device = "svg", limitsize = FALSE)
+
+# All eight parameters (use fig.height=10, fig.width=19, and uncomment the plots above first)
+# surf_temp + surf_sal + surf_oxy + surf_sil + surf_nh4 + surf_no3 + surf_no2 + surf_po4 + plot_layout(ncol = 4) + plot_annotation(tag_levels = "A")
+# ?plot_annotation
+```
+
+
+
 # ASVs on map
 
 ```{r}
